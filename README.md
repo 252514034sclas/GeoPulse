@@ -236,4 +236,4 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ## 11. License
 
-No license has been specified for this repository. All rights are reserved by the project authors and contributors. Unauthorized copying, modification, distribution, or commercial use of this codebase is prohibited without explicit written permission from the copyright holders.
+No license file is currently included. No reuse or redistribution license has been specified.

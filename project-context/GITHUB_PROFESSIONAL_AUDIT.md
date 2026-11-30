@@ -22,14 +22,14 @@ This audit provides an exhaustive, evidence-based review of all 18 repository di
 | **5. Commit History** | **VERIFIED** | Merge commit `3639efa` incorporates all feature development | Clean linear history on feature branches |
 | **6. Sync Status** | **VERIFIED** | Both `origin/main` and `origin/feature/farmer-workflow-navigation` are up to date | Zero unpushed commits on base branches |
 | **7. Working Tree & Files** | **ACTION REQUIRED** | Untracked reports; machine-specific `.idea/` files and scratch XMLs tracked | Clean machine-specific files and track audit docs |
-| **8. Missing Files / Diffs** | **ACTION REQUIRED** | Missing `LICENSE` file; missing `.github/workflows`; missing structured `docs/` | Add MIT license (pending approval), CI/CD, docs tree |
+| **8. Missing Files / Diffs** | **ACTION REQUIRED** | Missing `.github/workflows`; missing structured `docs/` | Add CI/CD, docs tree; no license specified |
 | **9. Android Project** | **VERIFIED** | Kotlin 2.0 / Compose / SDK 35; builds cleanly; 28 tests pass | Retain existing working code; improve `.gitignore` |
 | **10. Backend Project** | **VERIFIED** | FastAPI 2.0 / SQLAlchemy / PostgreSQL 18.7; 55 tests pass | Document endpoints; address 3 P0 satellite bugs |
 | **11. Tests & Validation** | **VERIFIED** | 28 Android + 55 Backend tests passing (83 automated total) | Consolidate authoritative test evidence in `docs/testing/` |
 | **12. Documentation** | **ACTION REQUIRED** | 8 historical reports in `project-context/` with some contradictions | Create single authoritative status; rebuild `docs/` |
 | **13. GitHub Actions / CI** | **MISSING** | No `.github/workflows` exist | Implement Android and Backend CI pipelines |
 | **14. .gitignore Rules** | **ACTION REQUIRED** | Missing coverage for scratch XMLs, machine `.idea/` files | Modernize `.gitignore` for Android, Python, and IDE |
-| **15. License** | **DEFECT** | `README.md` claims MIT License, but no `LICENSE` file exists | Request user approval to add standard MIT license |
+| **15. License** | **RESOLVED** | No license file included; statement clarifies no license specified | User explicitly instructed no MIT license |
 | **16. Security & Secrets** | **VERIFIED SAFE** | No live API keys or private keys in Git; dummy Firebase key; local DB credentials | Redact local credentials from docs; verify zero secrets |
 | **17. Build Artifacts** | **ACTION REQUIRED** | Tracked 83KB `.pptx`, 42KB `.png`, `.artifacts/` files in repo | Organize screenshots and presentations properly |
 | **18. GitHub Presentation** | **ACTION REQUIRED** | Default README lacks structured architecture and honest verification matrix | Overhaul README with professional layout and diagrams |
@@ -110,7 +110,7 @@ flowchart TD
     B --> D["Improve .gitignore Rules"]
     B --> E["Organize docs/ Structure"]
     E --> F["Phase 3: Security & License Handling"]
-    F --> G["Request User Approval for MIT License"]
+    F --> G["Retain No-License Specification"]
     G --> H["Phase 4: Documentation Rebuild"]
     H --> I["Rebuild README.md with Honest Feature Matrix"]
     H --> J["Create docs/architecture/SYSTEM_ARCHITECTURE.md"]
