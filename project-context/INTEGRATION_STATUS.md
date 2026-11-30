@@ -18,6 +18,7 @@
 | **TNAU Agritech Portal & ICAR** | Research-backed crop varieties, seed rates (kg/ha), crop geometry, phenology calendars | Public domain academic package of practices | Embedded authoritative knowledge service (`backend/services/agri_knowledge_service.py`) | **VERIFIED INTEGRATED** | Verified via `GET /api/v1/knowledge/crop-advisory?crop=Paddy`. Provides ADT 43, CR 1009, CO 51 recommendations and IPM protection guidelines in `test_api.py`. |
 | **MapLibre Native Android SDK** | Hardware-accelerated GPU map rendering, satellite imagery tiles, vector polygon drawing | None (Open Source Native MapLibre SDK v11.11.0) | Local Vector/Raster Engine on Android | **VERIFIED LIVE** | Live rendering verified on Google Pixel 10 Pro emulator (`final_completion_screen7.png`). Full GIS controls, layer switching, and GPS tracking verified. |
 | **Android Location Services** | Real-time GPS coordinates for mobile device | Android Runtime Permission (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) | Android `LocationManager` framework | **VERIFIED LIVE** | Handled in `InteractiveSatelliteFarmMap.kt`. Tapping the GPS crosshair button requests permission and centers map on device location marker. |
+| **Firebase Cloud Messaging (FCM) HTTP v1 & Automated Push Scheduler** | Real-time agricultural alerts (Irrigation, Weather, Spraying, Crop Health, Crop Stage) | Google OAuth2 Bearer via Service Account JSON; local simulation fallback | `https://fcm.googleapis.com/v1/projects/{project_id}/messages:send` | **VERIFIED OPERATIONAL (SIMULATION & DAEMON)** | Backend FCM dispatcher implemented in `services/fcm_service.py`. Operates in local simulation mode when private service account is unconfigured (`FIREBASE_CREDENTIALS`), persisting delivery records to PostgreSQL. Automated background scheduler daemon active in `Asia/Kolkata` (IST) running daily morning evaluations at 06:00 IST. Android client registers 4 channels (`geopulse_irrigation`, `geopulse_weather`, `geopulse_crop_health`, `geopulse_agronomy`) with deep linking to Screens 11, 12, 13, 14, 18, 28. |
 
 ---
 
@@ -82,4 +83,21 @@ Verified by the Provider Registry (`GET /api/v1/providers/registry`):
 - **Alembic Migrations:** Versioned migrations active at head revision `34cf2b656a5e` (`init_postgres_schema.py`).
 - **Data Migration & Sequences:** 100% of SQLite data (118 records across 10 tables) losslessly migrated to PostgreSQL with auto-increment sequences fully synchronized.
 - **Multi-Tenant Isolation:** Complete database and API level tenant isolation verified across all user and field records.
+
+---
+
+## 5. BILINGUAL & LOCALIZATION INTEGRATION SUBSYSTEM
+
+### A. Reactive Client Localization Architecture
+- **Centralized Engine:** Implemented in `app/src/main/java/com/geopulse/app/util/GeoLanguageManager.kt`.
+- **Dynamic State Management:** `currentLanguage by mutableStateOf("en")` and `isTamil: Boolean` trigger Jetpack Compose recomposition globally upon language change without destroying Activities or resetting state.
+- **Dual Persistence:** Language choices are stored in SharedPreferences (`geopulse_language_prefs`) for immediate pre-auth loading and synced with backend user profile `preferredLanguage` (`POST /api/v1/auth/register`, `POST /api/v1/auth/login`).
+- **Resource Key Parity:** Full 1:1 key parity between `app/src/main/res/values/strings.xml` and `app/src/main/res/values-ta/strings.xml`.
+- **Bilingual String Catalog:** `GeoStrings.kt` contains complete English and authentic agricultural Tamil translations for all 30 screens, onboarding slides, dialogs, button labels, and status badges.
+- **Agricultural Units & Terminology:** Standardized unit formatting (`formatArea`, `formatVolume`, `formatRain`, `formatTemperature`, `formatWindSpeed`, `formatPrice`, `formatWeightKg`) with native Tamil units (ஏக்கர், லிட்டர், மி.மீ, °C, கி.மீ/மணி, ₹/குவின்டால், கிலோ).
+
+### B. Backend Bilingual Advisory & Decision Engines
+- **Decision Engines:** Updated `irrigation_engine.py`, `weather_engine.py`, `fertilizer_calculator.py`, and `seed_sowing_engine.py` to deliver bilingual recommendations while keeping underlying agronomic mathematical models unchanged.
+- **Payload Alignment:** Android client models (`NetworkModels.kt`) include optional localized fields (`irrigationRecommendationTa`, `actionExplanationTa`, `recommendedTimingTa`, `verdictTa`, `recommendedHoursTa`, `cautionsTa`) mapped seamlessly to the UI.
+
 

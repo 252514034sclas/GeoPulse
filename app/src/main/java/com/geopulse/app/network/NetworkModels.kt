@@ -75,16 +75,40 @@ data class WeatherDto(
     @SerializedName("wind_speed_kmh") val windSpeedKmh: Double,
     @SerializedName("spray_safe") val spraySafe: Boolean,
     @SerializedName("spray_advice") val sprayAdvice: String,
-    @SerializedName("status_message") val statusMessage: String
+    @SerializedName("status_message") val statusMessage: String,
+    @SerializedName("apparent_temperature_c") val apparentTemperatureC: Double? = null,
+    @SerializedName("temp_min_c") val tempMinC: Double? = null,
+    @SerializedName("temp_max_c") val tempMaxC: Double? = null,
+    @SerializedName("wind_direction_deg") val windDirectionDeg: Double? = null,
+    @SerializedName("wind_gusts_kmh") val windGustsKmh: Double? = null,
+    @SerializedName("cloud_cover_pct") val cloudCoverPct: Double? = null,
+    @SerializedName("uv_index") val uvIndex: Double? = null,
+    @SerializedName("weather_code") val weatherCode: Int? = null,
+    @SerializedName("condition_text") val conditionText: String? = null,
+    @SerializedName("condition_text_ta") val conditionTextTa: String? = null,
+    @SerializedName("field_id") val fieldId: Int? = null,
+    @SerializedName("field_name") val fieldName: String? = null,
+    @SerializedName("is_live") val isLive: Boolean? = null,
+    @SerializedName("is_cached") val isCached: Boolean? = null,
+    @SerializedName("is_model_forecast") val isModelForecast: Boolean? = null,
+    @SerializedName("data_freshness_label") val dataFreshnessLabel: String? = null,
+    @SerializedName("spray_advice_ta") val sprayAdviceTa: String? = null
 )
 
 data class SprayWindowDto(
     @SerializedName("is_safe_now") val isSafeNow: Boolean,
     @SerializedName("current_wind_kmh") val currentWindKmh: Double,
+    @SerializedName("current_wind_gusts_kmh") val currentWindGustsKmh: Double? = null,
     @SerializedName("current_humidity_pct") val currentHumidityPct: Double,
+    @SerializedName("temperature_c") val temperatureC: Double? = null,
+    @SerializedName("field_id") val fieldId: Int? = null,
+    @SerializedName("field_name") val fieldName: String? = null,
     val verdict: String,
+    @SerializedName("verdict_ta") val verdictTa: String? = null,
     @SerializedName("recommended_hours") val recommendedHours: List<String>,
-    val cautions: List<String>
+    @SerializedName("recommended_hours_ta") val recommendedHoursTa: List<String>? = null,
+    val cautions: List<String>,
+    @SerializedName("cautions_ta") val cautionsTa: List<String>? = null
 )
 
 // -------------------------------------------------------------
@@ -98,8 +122,11 @@ data class IrrigationDto(
     @SerializedName("daily_crop_water_demand_mm") val dailyCropWaterDemandMm: Double,
     @SerializedName("current_moisture_pct") val currentMoisturePct: Double,
     @SerializedName("irrigation_recommendation") val irrigationRecommendation: String,
+    @SerializedName("irrigation_recommendation_ta") val irrigationRecommendationTa: String? = null,
     @SerializedName("action_explanation") val actionExplanation: String,
+    @SerializedName("action_explanation_ta") val actionExplanationTa: String? = null,
     @SerializedName("recommended_timing") val recommendedTiming: String,
+    @SerializedName("recommended_timing_ta") val recommendedTimingTa: String? = null,
     @SerializedName("recommended_depth_mm") val recommendedDepthMm: Double,
     @SerializedName("total_water_volume_litres") val totalWaterVolumeLitres: Long,
     @SerializedName("total_water_volume_m3") val totalWaterVolumeM3: Double,

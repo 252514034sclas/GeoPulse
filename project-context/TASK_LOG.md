@@ -305,6 +305,164 @@
 - **Protected Release Tag:** `v1.0.0-rc1`
 - **Operational Verdict:** **READY FOR RC-1 TESTING**
 
+### Task 18: Map Fullscreen Expansion & Edge-to-Edge Navigation Resolution
+- **Date:** November 26, 2026
+- **Branch:** `feature/farmer-workflow-navigation`
+- **Objective:** Fix non-working map fullscreen button, enabling seamless edge-to-edge full-screen expansion without MapView recreation or OpenGL surface destruction, preserving selected field, camera position, zoom, map style, markers, and boundaries with visible Exit controls and Android system Back handling.
+- **Root Cause Identified:**
+  - `MapLibreGisMap.kt` camera controls column lacked a dedicated fullscreen toggle button.
+  - In `InteractiveSatelliteFarmMap.kt`, the floating button with `Icons.Default.CropFree` only executed `focusField()` without expanding the map.
+  - `FullGisMapTab` in `Screen7Activity.kt` and `Screen8Activity.kt` constrained the map to a fixed 350dp Card inside a scrolling LazyColumn with DraggableBottomDock and dashboard headers covering the viewport.
+- **Key Actions & Architectural Implementations:**
+  1. **Zero-Recreation Fullscreen Layout Architecture:**
+     - Avoided unmounting or detaching `MapView` across composition branches (preventing `KNOWN_ISSUES.md:42` OpenGL surface destruction and EGL recreation crashes).
+     - Hoisted `isExternalFullscreen` and `onFullscreenChange` state into `FullGisMapTab`.
+     - In fullscreen mode, `LazyColumn` dynamically adapts: `contentPadding = PaddingValues(0.dp)`, `verticalArrangement = Arrangement.spacedBy(0.dp)`, `userScrollEnabled = false`.
+     - Dashboard cards, TopBar, chips, and `DraggableBottomDock` are hidden cleanly in fullscreen mode.
+     - Map Card dynamically resizes via layout pass to `Modifier.fillParentMaxSize()`, `shape = RoundedCornerShape(0.dp)`, giving true edge-to-edge full screen.
+  2. **Overlay Controls & System Bar Safety:**
+     - TopStart: Added a prominent floating pill button `[ ← Exit ]` and Basemap switcher, safeguarded with `.statusBarsPadding()`.
+     - TopEnd: Added Fullscreen toggle button (`Icons.Default.Fullscreen` / `Icons.Default.FullscreenExit`) alongside Zoom In, Zoom Out, and Recenter, safeguarded with `.statusBarsPadding()`.
+     - BottomStart: Added floating field indicator pill showing selected field name, acreage, and crop, safeguarded with `.navigationBarsPadding()`.
+     - BottomEnd: Attribution strip safeguarded with `.navigationBarsPadding()`.
+  3. **Navigation & Back Integration:**
+     - Integrated `androidx.activity.compose.BackHandler(enabled = isFullscreen)` in `MapLibreGisMap`, `FullGisMapTab`, `Screen7Activity`, and `Screen8Activity`.
+     - Android system Back and floating Exit controls smoothly collapse fullscreen back to standard card layout with identical camera coordinates and field selection.
+     - On Home dashboard, tapping `Full GIS >` or `CropFree` expands directly into fullscreen map view and returns seamlessly to Home on exit.
+- **Verification Evidence:**
+  - Android Unit Tests (`cmd.exe /c run_gradle.bat testDebugUnitTest`): 23 of 23 unit tests passed (100% PASS, 0 failures, 0 errors).
+  - Production Release Build (`assembleRelease`): SUCCESS in 48s.
+  - Signed Release APK: `app-release.apk` (71,487,405 bytes, SHA-256: `771CAEC3FE9A41BC9A015D79861B85745D0210459526F4CBB882E01009237012`).
+  - Signature Verification: `apksigner verify --verbose --print-certs` confirms APK Signature Scheme v2 valid, signed with production key `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143`.
+  - Emulator Verification on `emulator-5554` (Pixel 10 Pro):
+    - Cold install: Streamed install success.
+    - Verified bounds `[0,0][1280,2856]` edge-to-edge full-screen expansion in Tab 1 and Screen 8.
+    - Verified zoom in, zoom out, pan, recenter, and basemap switcher.
+    - Verified floating `Exit` button and system Back key restore standard 350dp layout and dashboard navigation without surface flicker or reload delay.
+    - Logcat clean: 0 MapLibre or EGL surface exceptions.
+  - Baseline Preservation: Release baseline tag `v1.0.0-rc1` dereferenced at `2083d56afe126cc6d5182013f7c388b1cd5599ac` strictly preserved.
+
+---
+
+### Task 19: Android Application Launcher Icon Alignment with Splash Screen Branding
+- **Date:** 2026-11-26
+- **Status:** COMPLETED
+- **Branch:** `feature/farmer-workflow-navigation`
+- **Objective:**
+  - Establish the exact GeoPulse branding displayed on the splash screen as the official Android application launcher icon.
+  - Implement full adaptive icon architecture (108dp viewport, 72dp safe zone, foreground, background, monochrome layers) and legacy raster resources across all 5 standard Android mipmap densities (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`).
+  - Ensure the launcher icon displays flawlessly on the Android Home Screen, in the App Drawer, in Android Settings → Apps, and in the Recent Apps overview identity.
+  - Preserve the frozen RC-1 tag (`v1.0.0-rc1` at `2083d56`) and the previously preserved authoritative APK (`app-release-integrity-verified.apk` with SHA-256 `49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998`).
+- **Brand Analysis & Technical Specification:**
+  - **Splash Screen Source Reference:**
+    - Inspected `SplashActivity.kt` (lines 77–93) and `PremiumComponents.kt`: GeoPulse brand identity consists of a circular badge with a diagonal linear gradient from `LimeAccent` (`#4CAF50`) at top-left to `EmeraldPrimary` (`#2E7D32`) at bottom-right, containing a centered `Icons.Default.Eco` leaf icon tinted `PineDark` (`#101510`) scaled to ~56.25% of the circle diameter.
+    - Surface/Canvas: Dark brand background `PineDark` (`#101510`), matching the dark theme surface and splash screen.
+  - **Android Adaptive Icon Implementation:**
+    - `app/src/main/res/drawable/ic_launcher_foreground.xml`: 108dp x 108dp viewport. Circular badge with radius 32dp (diameter 64dp, comfortably within the 72dp safe zone) centered at (54, 54), rendered with linear gradient from `#4CAF50` (31.37, 31.37) to `#2E7D32` (76.63, 76.63). Centered `Eco` leaf vector path scaled by 1.5x and translated to (36, 36) so its visual center (12, 12) aligns with (54, 54), tinted `#101510`.
+    - `app/src/main/res/drawable/ic_launcher_background.xml`: 108dp x 108dp viewport filled with brand `#101510` (`PineDark`).
+    - `app/src/main/res/drawable/ic_launcher_monochrome.xml`: 108dp x 108dp viewport with centered white (`#FFFFFF`) `Eco` leaf silhouette for Android 13+ themed icon support.
+    - `app/src/main/res/mipmap-anydpi/ic_launcher.xml` & `ic_launcher_round.xml`: Adaptive icon definition linking background, foreground, and monochrome drawables.
+  - **Legacy Raster Mipmap Generation:**
+    - Generated super-sampled, Lanczos-filtered 32-bit PNG resources replacing template webp placeholders across all 5 mipmap densities:
+      - `mipmap-mdpi`: 48 x 48 px (`ic_launcher.png`, `ic_launcher_round.png`)
+      - `mipmap-hdpi`: 72 x 72 px (`ic_launcher.png`, `ic_launcher_round.png`)
+      - `mipmap-xhdpi`: 96 x 96 px (`ic_launcher.png`, `ic_launcher_round.png`)
+      - `mipmap-xxhdpi`: 144 x 144 px (`ic_launcher.png`, `ic_launcher_round.png`)
+      - `mipmap-xxxhdpi`: 192 x 192 px (`ic_launcher.png`, `ic_launcher_round.png`)
+- **Verification Evidence:**
+  - **Android Unit Tests:** `cmd.exe /c run_gradle.bat testDebugUnitTest` passed 23 of 23 unit tests (100% PASS, 0 failures, 0 errors).
+  - **Backend Domain & Security Audits:**
+    - `backend/test_api.py`: 24 of 24 domain suites passed (100% PASS).
+    - `backend/test_scientific_rigor.py`: 12 of 12 tests passed (100% PASS).
+    - `backend/test_multi_user_isolation.py`: All multi-user isolation and anti-IDOR tests passed (100% PASS).
+  - **Release APK Build & Signature Verification:**
+    - APK Artifact: `app-release-launcher-icon.apk` (71,523,732 bytes).
+    - SHA-256 Checksum: `0D7C21986BB2C8EBE4C7BD56E0303464AC9453966B38C2D0D1E07C48BB7E1850`.
+    - Apksigner: `Verified using v2 scheme: true`, Signer `#1` Certificate SHA-256: `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143` (GeoPulse Production Release).
+    - Preserved Authoritative APK Checksum: `49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998` strictly preserved and untouched.
+  - **Live Emulator Verification (`emulator-5554`, Pixel 10 Pro, Android 15 API 35):**
+    - **Home Screen:** GeoPulse launcher icon verified at bounds `[994, 2289][1192, 2512]`, displaying crisp circular green gradient badge with centered PineDark leaf icon on dark background.
+    - **App Drawer:** Verified at bounds `[943, 1267][1245, 1604]` in the alphabetical launcher grid.
+    - **Settings → Apps:** Verified at bounds `[532, 372][748, 588]` (216x216 px) above the `GeoPulse` app title.
+    - **Recent Apps Overview:** Verified at bounds `[348, 405][606, 454]` task header.
+    - **App Execution:** Cold-launched cleanly through `MainActivity` → `SplashActivity` → `Screen7Activity` (0 crashes, 0 ANRs, 0 layout defects).
+  - **Baseline Preservation:** Release baseline tag `v1.0.0-rc1` dereferenced at `2083d56afe126cc6d5182013f7c388b1cd5599ac` strictly preserved.
+
+---
+
+### Task 20: Intelligent Farmer Push Notification: End-to-End Verification & Timing Audit (November 27, 2026)
+- **Objective:** Establish whether GeoPulse generates the correct agricultural notifications, sends them at the right time, and reliably delivers them to farmers across mobile and backend architectures.
+- **Root Cause & Architectural Discoveries:**
+  1. *Timezone Defect:* Quiet hours and evaluation runs previously used `datetime.utcnow()`, causing UTC misalignment against Indian Standard Time (`Asia/Kolkata`, UTC+05:30).
+  2. *Crop-Stage Multi-Field Deduplication Collision:* Crop stage deduplication keys lacked `field_id` scoping, causing farmers with multiple parcels of the same crop at identical DAS to receive alerts for only one field while other parcels were falsely deduplicated.
+  3. *Quiet Hours 06:00 IST Boundary Bug:* Boundary check `<= end_time` suppressed the scheduled 06:00:00 morning advisory run.
+  4. *Rule 1 Irrigation Trigger:* Engine checked `res.get("irrigation_needed")` while `IrrigationEngine` returned `"irrigation_recommendation": "IRRIGATION RECOMMENDED"`.
+  5. *Agronomic Disclaimers:* Spraying safety lacked pesticide label directions disclaimer; NDVI lacked distinction between chlorophyll vigor and confirmed disease diagnosis; rain forecasts lacked NWP probabilistic expectation labeling; nutrient dosages lacked guideline estimate labeling.
+  6. *Scheduler Daemon:* Standalone server lacked an in-process daemon to trigger daily morning evaluations automatically at 06:00 IST.
+- **Architectural & Code Corrections:**
+  1. *Asia/Kolkata Timezone Standardization:* Standardized all notification decision logic, quiet hour calculations, and daily scheduling to `timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")`. Handled UTC conversion solely at database persistence boundaries.
+  2. *Scoped Deduplication Keys:* Updated `_evaluate_crop_stage` in `agricultural_decision_engine.py` to scope keys as `field_{field_id}:{crop_key}_{stage_key}:{das}:{today_date}`.
+  3. *Boundary Correction:* Adjusted quiet hour check to `current_time < end_time` so farmers are eligible at 06:00:00 IST for the morning advisory pass.
+  4. *Rule 1 Recommendation Alignment:* Checked `"IRRIGATION RECOMMENDED" in rec.upper() or res.get("irrigation_needed") is True`.
+  5. *Mandatory Disclaimers:* Added chemical product label compliance disclaimer (EN & TA) in Rule 3; canopy greenness / chlorophyll vigor vs disease scouting disclaimer in Rule 4; NWP model probabilistic expectation labeling in Rule 2; guideline estimate labeling in Rule 7.
+  6. *Automated In-Process Async Scheduler Daemon:* Implemented `NotificationSchedulerService` singleton running an async timer loop checking every 30s in `Asia/Kolkata`, maintaining active heartbeats, executing daily at 06:00 IST, logging execution telemetry, and exposing REST endpoints `GET /api/v1/notifications/scheduler/status` and `POST /api/v1/notifications/scheduler/trigger`.
+  7. *Android Client Integration:* Verified 4 Android notification channels (`geopulse_irrigation`, `geopulse_weather`, `geopulse_crop_health`, `geopulse_agronomy`), deep linking to Screens 11, 12, 13, 14, 18, 28, and anti-IDOR field ownership check in `MainActivity.kt`.
+- **Verification Evidence:**
+  - **Android Unit Tests:** `cmd.exe /c run_gradle.bat testDebugUnitTest` passed 23 of 23 unit tests (100% PASS, 0 failures, 0 errors).
+  - **Backend Notification Suite (`backend/test_notification_audit.py`):** 20 of 20 tests passed (100% PASS) covering all 7 rules, boundary conditions, stale data suppression, multi-field scoping, IST quiet hours, and scheduler telemetry.
+  - **Backend FCM Suite (`backend/test_fcm_notifications.py`):** 7 of 7 tests passed (100% PASS).
+  - **Backend Domain Integration Suite (`backend/test_api.py`):** 24 of 24 domain suites passed (100% PASS).
+  - **Backend Scientific Rigor Suite (`backend/test_scientific_rigor.py`):** 12 of 12 tests passed (100% PASS).
+  - **Backend Multi-User Isolation Suite (`backend/test_multi_user_isolation.py`):** All multi-user isolation and anti-IDOR checks passed (100% PASS).
+  - **Authoritative Preserved Release Baseline:** `v1.0.0-rc1` dereferenced at `2083d56afe126cc6d5182013f7c388b1cd5599ac` strictly preserved. Preserved APK `app-release-integrity-verified.apk` (`49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998`) strictly preserved.
+  - **Cloud Deployment Reality:** Documented that FCM runs in local simulation mode in development without private service account key; automated scheduler operates as standalone in-process async timer daemon. Multi-worker cluster deployment with distributed locking (Redis/Celery) remains scheduled for cloud deployment.
+
+---
+
+### Task 21: Complete English & Tamil Localization Audit (November 27, 2026)
+- **Objective:** Verify and ensure that farmers can use the entire GeoPulse Android application independently in either English or authentic agricultural Tamil (தமிழ்).
+- **Architectural & Code Implementations:**
+  1. *Centralized Reactive Language Engine (`GeoLanguageManager.kt`):*
+     - Reactive Compose state `currentLanguage by mutableStateOf("en")` and `isTamil: Boolean`.
+     - Dual persistent storage: synchronizes across `UserSession.user.preferredLanguage` and dedicated `geopulse_language_prefs` SharedPreferences.
+     - Android `Configuration` locale updates via `applySystemLocale(context, language)` to update resources configuration.
+     - Unit formatters: `formatArea` (acres / ஏக்கர்), `formatVolume` (Litres / லிட்டர்), `formatRain` (mm / மி.மீ), `formatTemperature` (°C), `formatWindSpeed` (km/h / கி.மீ/மணி), `formatPrice` (₹ / quintal vs ₹ / குவின்டால்), `formatWeightKg` (kg / கிலோ).
+  2. *Authentic Agricultural Tamil Catalog (`GeoStrings.kt`):*
+     - Comprehensive bilingual strings: onboarding slides, authentication, account labels, all screen titles (Screens 7–30) and subtitles, action buttons.
+     - Authentic Tamil agricultural terminology: Crops (நெல், பருத்தி, மக்காச்சோளம், நிலக்கடலை, கரும்பு); Soils (வண்டல் மண், களிமண் கலந்த வண்டல், மணல் கலந்த வண்டல், கரிசல் மண், செம்மண்); Growth stages (முளைப்புப் பருவம், தூர்கட்டும் பருவம், கதிர் உருவாகும் பருவம், பூக்கும் பருவம், முதிர்ச்சிப் பருவம்).
+  3. *Resource Key Parity:* 100% key parity between `app/src/main/res/values/strings.xml` and `app/src/main/res/values-ta/strings.xml`.
+  4. *Screen & Navigation Localization:*
+     - `SplashActivity.kt`, `WelcomeActivity.kt`: Top language toggle pill `[🌐 English / தமிழ்]`, localized badges, hero card, action buttons.
+     - `OnboardingActivity.kt`: Language toggle pill, dynamic slides (Steps 1–3) in authentic Tamil/English, localized buttons (`Skip` / `தவிர்`, `Next` / `அடுத்து`, `Get Started` / `தொடங்குங்கள்`).
+     - `LoginActivity.kt`, `CreateAccountActivity.kt`, `ForgotPasswordActivity.kt`: Language toggle pills, localized labels, authentic Tamil input validation errors (e.g. `சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்.`, `உங்கள் பெயர் மற்றும் பண்ணை பெயரை உள்ளிடவும்.`), alignment with backend `preferredLanguage`.
+     - `Screen7Activity.kt`, `Screen8Activity.kt`, `Screen9Activity.kt`, `Screen10Activity.kt`: Reactive bottom navigation dock ("மேலோட்டம்", "வரைபடம்", "பணிகள்", "அமைப்புகள்"), localized farmer preferences sheet with language chips, localized sign out confirmation dialog.
+     - `notifications/NotificationRepository.kt`: Fully localized `GeoNotificationDialog` with bilingual title (`பண்ணை ஆலோசனைகள்`), filter chips (`அனைத்தும்`, `பாசனம்`, `வானிலை`, `பயிர் நலம்`, `தெளிப்பு`), mark-all-read, empty state, and close button (`மூடு`).
+     - `GeoComponents.kt`: Dynamic title/subtitle/action resolution across Detail Screens 11–30 via `translateScreenTitle`, `translateScreenSubtitle`, `translateActionText`. Localized interactive modules: `VegetationHealthModule`, `SoilMoistureModule`, `IrrigationTimingModule`, `WeatherSprayingModule`, `FertilizationPlanModule`, `MarketCommodityModule`, `AppSettingsSyncModule`, `FieldSelectorHeader`.
+  5. *Backend Bilingual Dynamic Endpoints:*
+     - `backend/services/irrigation_engine.py`: Returns `irrigation_recommendation_ta`, `action_explanation_ta`, and `recommended_timing_ta`.
+     - `backend/services/weather_engine.py`: Returns `verdict_ta`, `cautions_ta`, and `recommended_hours_ta`.
+     - `backend/services/fertilizer_calculator.py`: Returns `schedule_ta` and `safety_tips_ta`.
+     - `backend/services/seed_sowing_engine.py`: Sowing recommendations with crop and soil mappings.
+- **Verification Evidence:**
+  - **Android Unit Tests (`cmd.exe /c run_gradle.bat testDebugUnitTest`):**
+    - 28 of 28 unit tests passed (100% PASS, 0 failures, 0 errors).
+    - `LocalizationUnitTest.kt`: 5 tests passed verifying 100% strings.xml key parity, 30 screen title/subtitle coverage, crop translation mapping, soil translation mapping, and unit formatting.
+    - `DraggableBottomDockGestureTest.kt`: 9 tests passed.
+    - `NavigationAndGeospatialUnitTest.kt`: 7 tests passed.
+    - `SecurityAndFieldIntegrityTest.kt`: 6 tests passed.
+    - `ExampleUnitTest.kt`: 1 test passed.
+  - **Backend Test Suites:**
+    - `backend/test_api.py`: 24 of 24 domain suites passed (100% PASS).
+    - `backend/test_notification_audit.py`: 20 of 20 tests passed (100% PASS).
+    - `backend/test_scientific_rigor.py`: 12 of 12 tests passed (100% PASS).
+    - `backend/test_multi_user_isolation.py`: 28 isolation/anti-IDOR tests passed (100% PASS).
+  - **Live Android Emulator Verification (Pixel 10 Pro / API 35):**
+    - *Journey A (New Farmer):* Welcome screen language toggle pill, Tamil onboarding slides (1–3), Tamil registration and login with authentic validation errors.
+    - *Journey B (Existing Farmer):* Logged-in Tamil dashboard, 4-tab bottom dock in Tamil, instant settings language switch (English <-> Tamil) without activity restart, persistence across process restart, and full Tamil detail screen rendering (Screen 11).
+  - **Authoritative Preserved Release Baseline:**
+    - Frozen tag `v1.0.0-rc1` dereferenced at `2083d56afe126cc6d5182013f7c388b1cd5599ac` strictly preserved.
+    - Preserved APK `app-release-integrity-verified.apk` (`49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998`) strictly preserved.
+
 ---
 
 ## 2. UPCOMING PRIORITIES & ROADMAP

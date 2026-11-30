@@ -22,36 +22,61 @@ except ImportError:
 def initialize_firebase() -> bool:
     """
     Initialize Firebase Admin SDK with service account credentials if provided.
-    If credentials file does not exist, fall back safely to Local Simulation Mode.
+    Supports secure environment-based credentials without writing secrets to disk:
+    1. FIREBASE_CREDENTIALS_JSON or FIREBASE_SERVICE_ACCOUNT_KEY (raw or base64 JSON string)
+    2. FIREBASE_CREDENTIALS or GOOGLE_APPLICATION_CREDENTIALS (file path)
+    If credentials are not configured or invalid, falls back safely to Local Simulation Mode.
     """
     global _firebase_initialized, _is_simulation_mode
 
     if _firebase_initialized:
         return not _is_simulation_mode
 
+    if not _has_firebase_sdk:
+        _firebase_initialized = True
+        _is_simulation_mode = True
+        logger.warning("[FCM Service] firebase_admin SDK not installed. Running in simulation mode.")
+        return False
+
+    # 1. Environment variable: JSON content (raw string or base64 encoded)
+    cred_json_str = os.getenv("FIREBASE_CREDENTIALS_JSON") or os.getenv("FIREBASE_SERVICE_ACCOUNT_KEY")
+    if cred_json_str and cred_json_str.strip():
+        try:
+            import json
+            import base64
+            cleaned = cred_json_str.strip()
+            if not cleaned.startswith("{"):
+                try:
+                    cleaned = base64.b64decode(cleaned).decode("utf-8")
+                except Exception:
+                    pass
+            cert_dict = json.loads(cleaned)
+            cred = credentials.Certificate(cert_dict)
+            firebase_admin.initialize_app(cred)
+            _firebase_initialized = True
+            _is_simulation_mode = False
+            logger.info("[FCM Service] Firebase Admin SDK initialized successfully via FIREBASE_CREDENTIALS_JSON environment variable.")
+            return True
+        except Exception as e:
+            logger.error(f"[FCM Service] Failed to initialize Firebase Admin SDK from environment JSON string: {e}")
+
+    # 2. Environment variable: File path
     cred_path = os.getenv("FIREBASE_CREDENTIALS") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-    
-    if _has_firebase_sdk and cred_path and os.path.exists(cred_path):
+    if cred_path and os.path.exists(cred_path):
         try:
             cred = credentials.Certificate(cred_path)
             firebase_admin.initialize_app(cred)
             _firebase_initialized = True
             _is_simulation_mode = False
-            logger.info(f"[FCM Service] Firebase Admin SDK initialized successfully with credentials: {cred_path}")
+            logger.info(f"[FCM Service] Firebase Admin SDK initialized successfully with credentials file: {cred_path}")
             return True
         except Exception as e:
-            logger.error(f"[FCM Service] Failed to initialize Firebase Admin SDK: {e}. Falling back to simulation mode.")
-            _firebase_initialized = True
-            _is_simulation_mode = True
-            return False
-    else:
-        _firebase_initialized = True
-        _is_simulation_mode = True
-        if not cred_path:
-            logger.info("[FCM Service] FIREBASE_CREDENTIALS not configured. Running in Local Test / Simulation Mode.")
-        else:
-            logger.warning(f"[FCM Service] Credential file not found at '{cred_path}'. Running in Local Test / Simulation Mode.")
-        return False
+            logger.error(f"[FCM Service] Failed to initialize Firebase Admin SDK from {cred_path}: {e}. Falling back to simulation mode.")
+
+    _firebase_initialized = True
+    _is_simulation_mode = True
+    logger.info("[FCM Service] Production Firebase credentials not configured in environment. Operating in Local Simulation Mode.")
+    return False
 
 
 def is_simulation_mode() -> bool:
@@ -59,6 +84,25 @@ def is_simulation_mode() -> bool:
     if not _firebase_initialized:
         initialize_firebase()
     return _is_simulation_mode
+
+
+def get_fcm_configuration_status() -> Dict[str, Any]:
+    """Return real-time Firebase Admin SDK configuration and delivery mode."""
+    sim = is_simulation_mode()
+    return {
+        "firebase_admin_sdk_installed": _has_firebase_sdk,
+        "is_simulation_mode": sim,
+        "credentials_configured": not sim,
+        "supported_env_vars": [
+            "FIREBASE_CREDENTIALS_JSON (raw JSON or base64 encoded string)",
+            "FIREBASE_SERVICE_ACCOUNT_KEY (raw JSON or base64 encoded string)",
+            "FIREBASE_CREDENTIALS (file path)",
+            "GOOGLE_APPLICATION_CREDENTIALS (file path)"
+        ],
+        "active_credential_source": "ENVIRONMENT_VARIABLE" if not sim else "NONE_SIMULATION",
+        "http_v1_endpoint": "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send",
+        "notes": "Remote push requires Google Service Account with 'Firebase Cloud Messaging API (V1)' enabled and 'Firebase Admin SDK Administrator Service Agent' role."
+    }
 
 
 def send_fcm_notification(
