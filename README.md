@@ -4,7 +4,7 @@
 [![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Database - PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018%20%2B%20PostGIS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native-000000?logo=maplibre&logoColor=white)](https://maplibre.org/)
-[![License - MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#11-license)
 
 > **GeoPulse** is an AI-powered precision agriculture and climate-smart farming platform engineered to assist smallholder and commercial farmers in South India. The system unites high-resolution multispectral satellite data, Open-Meteo numerical weather predictions (NWP), FAO-56 hydrological water balance modeling, and intelligent bilingual push advisories into an Android application (Kotlin & Jetpack Compose).
 
@@ -25,6 +25,12 @@ Smallholder farmers across Tamil Nadu and the Cauvery Delta face escalating clim
 ## 2. Notification Subsystem Verification Status
 
 In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
+
+> [!NOTE]
+> **Test Suite Re-run Distinction:** In the November 30, 2026 verification audit, **15 backend tests** were directly and independently re-executed in this environment (`test_production_delivery_closure.py` [8 tests] and `test_fcm_notifications.py` [7 tests]). The remaining 40 tests (`test_weather_accuracy_audit.py` [20 tests] and `test_notification_audit.py` [20 tests]) were historically reported passing in the delivery closure audit report.
+
+> [!IMPORTANT]
+> **Firebase Configuration Disclosure:** The committed `app/google-services.json` contains a dummy development template (`geopulseDummyKey2026SecureLocalDevOnly`) strictly required to satisfy the Gradle Google Services build plugin. It is **NOT** connected to an active production Firebase project and is **NOT** production-ready. Furthermore, the backend operates in local `SIMULATION_MODE` because no production Google Service Account key is configured in the environment. Real remote push delivery over the internet is neither active nor claimed as production-ready.
 
 | Capability | Correct Status | Operational Reality |
 |---|---|---|
@@ -143,6 +149,11 @@ The screenshots below illustrate genuine runtime execution captured from the app
 | ![Tamil Weather](docs/screenshots/04_weather_tamil_localization.png) | ![Alert Center](docs/screenshots/05_farm_advisories_notifications.png) | ![Soil Moisture](docs/screenshots/06_soil_moisture_irrigation.png) |
 | *Full Tamil (தமிழ்) translation* | *Bilingual agricultural advisories* | *FAO-56 root depletion balance* |
 
+| Mandi Commodity Rates | Production Launcher Icon |
+|:---:|:---:|
+| ![Mandi Rates](docs/screenshots/07_mandi_commodity_rates.png) | ![Launcher Icon](docs/screenshots/08_android_launcher_icon.png) |
+| *Agmarknet daily mandi prices* | *Verified adaptive launcher icon* |
+
 ---
 
 ## 7. Quick Start & Setup Instructions
@@ -194,7 +205,7 @@ Detailed installation guides are available in:
 - [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) — Technical component breakdown and sequence diagrams.
 - [API Reference](docs/api/API_REFERENCE.md) — Documentation of all 61 endpoints, request/response schemas, and auth.
 - [Satellite Data Methodology](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md) — Remote sensing, NDVI/NDMI equations, and honest provenance disclosures.
-- [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — 83 automated tests (28 Android, 55 Backend).
+- [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — Automated testing documentation (28 Android unit tests, 15 backend tests rerun during audit, 40 previously reported historical tests).
 - [December 2 Evaluation Guide](docs/evaluation/DECEMBER_2_EVALUATION_GUIDE.md) — Viva questions, pre-flight checklist, and demo walkthrough.
 - [Authoritative Project Status](project-context/CURRENT_PROJECT_STATUS.md) — Current releases, verified features, and known issues.
 - [Known Issues & Limitations](project-context/KNOWN_ISSUES.md) — Complete scientific, runtime, and notification limitation register.
@@ -219,9 +230,10 @@ All release baselines are strictly preserved and cryptographically verified:
 2. **Environment Variables:** Credentials are loaded via environment variables (`DATABASE_URL`, `SECRET_KEY`, `FIREBASE_CREDENTIALS_JSON`).
 3. **Password Security:** Hashes are protected using PBKDF2-HMAC-SHA256 with OWASP-standard 600,000 iterations.
 4. **Data Privacy:** Field geometries and farmer contact details are isolated by authenticated user ID foreign keys.
+5. **Firebase Cloud Messaging Status:** The backend operates in local `SIMULATION_MODE`. Dummy or placeholder configurations are **not** represented as production-ready. Live remote push delivery over the internet requires provisioning a genuine Google Cloud / Firebase service account key.
 
 ---
 
 ## 11. License
 
-GeoPulse is distributed under the **MIT License**. See `LICENSE` for details.
+No license has been specified for this repository. All rights are reserved by the project authors and contributors. Unauthorized copying, modification, distribution, or commercial use of this codebase is prohibited without explicit written permission from the copyright holders.

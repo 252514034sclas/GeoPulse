@@ -32,6 +32,9 @@ Before launching the demonstration:
 
 During evaluation, understand the exact verified status of the notification engine:
 
+> [!NOTE]
+> **Firebase Cloud Messaging Status:** The backend operates in local `SIMULATION_MODE`. Dummy or placeholder configurations in `app/google-services.json` are **NOT** represented as production-ready. Real remote push delivery requires provisioning a production Google Cloud service account key. Live evaluation demonstrates in-app advisory delivery via the Alert Center (Screen 10).
+
 | Capability | Correct Status | Demonstration Context |
 |---|---|---|
 | **Weather decision generation** | **Reported tested** | 7 agronomic rules generate field-specific warnings. |

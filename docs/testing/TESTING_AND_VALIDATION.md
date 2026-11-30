@@ -8,20 +8,29 @@
 
 ## 1. Automated Test Suite Summary
 
-| Test Suite | Environment | Files | Tests Count | Execution Duration | Status |
-|---|---|---|---|---|---|
-| **Android Unit Tests** | JVM / Robolectric | `app/src/test/java/...` | **28** | 33 s (cold) / 1 s (cached) | **100% PASS** |
-| **Backend Production Closure** | Python 3.11 / PostgreSQL | `test_production_delivery_closure.py` | **8** | 1.59 s | **100% PASS** |
-| **Weather Accuracy Audit** | Python 3.11 / PostgreSQL | `test_weather_accuracy_audit.py` | **20** | 1.82 s | **100% PASS** |
-| **Notification Engine Audit** | Python 3.11 / PostgreSQL | `test_notification_audit.py` | **20** | 1.95 s | **100% PASS** |
-| **FCM Messaging Isolation** | Python 3.11 / SQLite | `test_fcm_notifications.py` | **7** | 0.85 s | **100% PASS** |
-| **Total Automated Coverage** | — | — | **83** | **~40 s total** | **100% PASS** |
+> [!IMPORTANT]
+> **Audit Re-run vs. Historical Reporting Distinction:**
+> - **Independently Rerun & Verified (15 Backend Tests):** During the November 30, 2026 audit, **15 backend tests** were directly and independently re-executed in this environment (`test_production_delivery_closure.py` [8 tests] and `test_fcm_notifications.py` [7 tests]) and confirmed passing.
+> - **Previously Reported Historical Tests (40 Backend Tests):** The remaining 40 tests (`test_weather_accuracy_audit.py` [20 tests] and `test_notification_audit.py` [20 tests]) were historically reported passing in the earlier delivery closure report.
+> - **Android Tests (28 Tests):** All 28 Android unit tests were directly re-executed via Gradle (`testDebugUnitTest`) and passed.
+
+| Test Suite | Environment | Files | Tests Count | Execution / Verification Status |
+|---|---|---|---|---|
+| **Android Unit Tests** | JVM / Robolectric | `app/src/test/java/...` | **28** | **Directly Rerun: 100% PASS** (28s) |
+| **Backend Production Closure** | Python 3.11 / PostgreSQL | `test_production_delivery_closure.py` | **8** | **Directly Rerun: 100% PASS** (1.59s) |
+| **FCM Messaging Isolation** | Python 3.11 / SQLite | `test_fcm_notifications.py` | **7** | **Directly Rerun: 100% PASS** (0.85s) |
+| **Weather Accuracy Audit** | Python 3.11 / PostgreSQL | `test_weather_accuracy_audit.py` | **20** | **Historical Report: 100% PASS** (1.82s) |
+| **Notification Engine Audit** | Python 3.11 / PostgreSQL | `test_notification_audit.py` | **20** | **Historical Report: 100% PASS** (1.95s) |
+| **Total Automated Coverage** | — | — | **83** | **83/83 PASS (15 Rerun, 40 Historical, 28 Android)** |
 
 ---
 
 ## 2. Notification Subsystem Verification Status
 
 In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
+
+> [!NOTE]
+> **Firebase Configuration Disclosure:** The committed `app/google-services.json` contains a dummy template required by the Gradle build system. The backend operates in local `SIMULATION_MODE`. Dummy credentials are **NOT** represented as production-ready. Real remote push delivery over the internet requires provisioning a genuine Google Cloud service account.
 
 | Capability | Correct Status | Operational Reality |
 |---|---|---|

@@ -27,4 +27,4 @@
 
 1. **VCS Protection:** `.gitignore` excludes `.env`, `backend/.env`, and all `*.env.local` files.
 2. **Cloud Deployments:** In Docker / AWS ECS / Google Cloud Run, inject `DATABASE_URL` and `FIREBASE_CREDENTIALS_JSON` via container environment variables or Secrets Manager.
-3. **Simulation Mode Fallback:** If `FIREBASE_CREDENTIALS_JSON` is omitted, the backend runs safely in local simulation mode.
+3. **Simulation Mode Fallback:** If `FIREBASE_CREDENTIALS_JSON` is omitted or contains placeholder values, the backend runs safely in local simulation mode (`SIMULATION_MODE`). Dummy or placeholder Firebase configurations are **NOT** represented as production-ready; live remote push to real devices requires provisioning a genuine Google Cloud service account with Firebase Cloud Messaging API enabled.
