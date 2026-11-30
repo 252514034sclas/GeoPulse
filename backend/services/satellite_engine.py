@@ -1,4 +1,4 @@
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 def calculate_ndvi(nir: float, red: float) -> float:
     """Calculate Normalized Difference Vegetation Index: (NIR - RED) / (NIR + RED)"""
@@ -47,9 +47,40 @@ def calculate_ndre(nir: float, red_edge: float) -> float:
     ndre = (nir - red_edge) / denom
     return round(max(-1.0, min(1.0, ndre)), 3)
 
-def interpret_ndvi(ndvi: float) -> Dict[str, Any]:
+def interpret_ndvi(ndvi: Optional[float]) -> Dict[str, Any]:
     """Convert raw NDVI value into layman agricultural status and farmer guidance."""
-    if ndvi >= 0.75:
+    if ndvi is None:
+        return {
+            "status": "No Satellite Observation",
+            "health_tier": "Unavailable",
+            "canopy_cover_pct": None,
+            "chlorophyll_spad": None,
+            "advice": "No recent cloud-free satellite observation available for this parcel. Hydrological FAO-56 balance is active.",
+            "action_required": False
+        }
+
+    try:
+        ndvi_val = float(ndvi)
+    except (ValueError, TypeError):
+        return {
+            "status": "Invalid Observation",
+            "health_tier": "Unavailable",
+            "canopy_cover_pct": None,
+            "chlorophyll_spad": None,
+            "advice": "Satellite observation data format could not be verified.",
+            "action_required": False
+        }
+
+    if ndvi_val <= 0.0:
+        return {
+            "status": "Bare Soil / Water / Non-Vegetated",
+            "health_tier": "Barren",
+            "canopy_cover_pct": 0.0,
+            "chlorophyll_spad": 0.0,
+            "advice": "No active photosynthetic vegetation detected. Surface indicates bare soil, fallow ground, or standing water.",
+            "action_required": False
+        }
+    elif ndvi_val >= 0.75:
         return {
             "status": "Optimal Vigor",
             "health_tier": "High",
@@ -58,7 +89,7 @@ def interpret_ndvi(ndvi: float) -> Dict[str, Any]:
             "advice": "Excellent crop vigor and dense canopy. Plants are absorbing solar energy efficiently. Maintain regular moisture.",
             "action_required": False
         }
-    elif ndvi >= 0.55:
+    elif ndvi_val >= 0.55:
         return {
             "status": "Healthy / Good Vigor",
             "health_tier": "Moderate",
@@ -67,7 +98,7 @@ def interpret_ndvi(ndvi: float) -> Dict[str, Any]:
             "advice": "Steady vegetative growth. Consider split dose Urea nitrogen top-dressing to boost canopy spread before flowering.",
             "action_required": True
         }
-    elif ndvi >= 0.35:
+    elif ndvi_val >= 0.35:
         return {
             "status": "Moderate Stress",
             "health_tier": "Low",
@@ -86,14 +117,32 @@ def interpret_ndvi(ndvi: float) -> Dict[str, Any]:
             "action_required": True
         }
 
-def interpret_ndwi(ndwi: float) -> Dict[str, Any]:
+def interpret_ndwi(ndwi: Optional[float]) -> Dict[str, Any]:
     """
     Translate NDMI (Canopy Moisture Index) into practical hydration and irrigation guidance.
     Physical Note: Optical SWIR (Sentinel-2 B8/B11) measures canopy liquid water absorption
     and topsoil moisture proxy. Root-zone moisture balance requires FAO-56 hydrological modeling.
     """
-    hydration_pct = round(max(0.0, min(100.0, (ndwi + 0.2) / 0.8 * 100.0)), 1)
-    if ndwi >= 0.35:
+    if ndwi is None:
+        return {
+            "moisture_pct": None,
+            "canopy_hydration_pct": None,
+            "rating": "Unavailable",
+            "advice": "Canopy water absorption data unavailable. Monitor root-zone soil moisture.",
+            "scientific_note": "No optical SWIR observation available."
+        }
+    try:
+        ndwi_val = float(ndwi)
+    except (ValueError, TypeError):
+        return {
+            "moisture_pct": None,
+            "canopy_hydration_pct": None,
+            "rating": "Unavailable",
+            "advice": "Canopy water absorption data format could not be verified.",
+            "scientific_note": "Invalid SWIR observation value."
+        }
+    hydration_pct = round(max(0.0, min(100.0, (ndwi_val + 0.2) / 0.8 * 100.0)), 1)
+    if ndwi_val >= 0.35:
         return {
             "moisture_pct": hydration_pct,
             "canopy_hydration_pct": hydration_pct,
@@ -101,7 +150,7 @@ def interpret_ndwi(ndwi: float) -> Dict[str, Any]:
             "advice": "Abundant foliage water content and cellular turgor. No moisture stress detected in canopy.",
             "scientific_note": "Optical SWIR reflects canopy liquid water absorption. Deep root-zone water balance is modeled separately."
         }
-    elif ndwi >= 0.15:
+    elif ndwi_val >= 0.15:
         return {
             "moisture_pct": hydration_pct,
             "canopy_hydration_pct": hydration_pct,
@@ -109,7 +158,7 @@ def interpret_ndwi(ndwi: float) -> Dict[str, Any]:
             "advice": "Normal transpiration rate. Topsoil skin layer is drying; monitor root-zone water balance for scheduled irrigation.",
             "scientific_note": "Canopy is transpiring adequately; check FAO-56 root depletion to schedule replenishment."
         }
-    elif ndwi >= -0.05:
+    elif ndwi_val >= -0.05:
         return {
             "moisture_pct": hydration_pct,
             "canopy_hydration_pct": hydration_pct,
@@ -126,18 +175,32 @@ def interpret_ndwi(ndwi: float) -> Dict[str, Any]:
             "scientific_note": "Critical leaf desiccation. Verify root-zone irrigation requirement immediately."
         }
 
-def interpret_ndre(ndre: float) -> Dict[str, Any]:
+def interpret_ndre(ndre: Optional[float]) -> Dict[str, Any]:
     """
     Interpret Red Edge Index (NDRE) for chlorophyll concentration and nitrogen nutrition,
     especially effective in dense canopies where NDVI saturates (NDVI > 0.70).
     """
-    if ndre >= 0.40:
+    if ndre is None:
+        return {
+            "status": "Unavailable",
+            "nitrogen_status": "Unknown",
+            "advice": "Red Edge canopy observation unavailable."
+        }
+    try:
+        ndre_val = float(ndre)
+    except (ValueError, TypeError):
+        return {
+            "status": "Unavailable",
+            "nitrogen_status": "Unknown",
+            "advice": "Red Edge canopy observation data format could not be verified."
+        }
+    if ndre_val >= 0.40:
         return {
             "status": "High Nitrogen & Chlorophyll",
             "nitrogen_status": "Optimal",
             "advice": "Canopy is rich in active chlorophyll. Withhold extra nitrogen to avoid vegetative overgrowth or lodging."
         }
-    elif ndre >= 0.25:
+    elif ndre_val >= 0.25:
         return {
             "status": "Adequate Chlorophyll",
             "nitrogen_status": "Sufficient",

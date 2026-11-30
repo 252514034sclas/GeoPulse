@@ -38,11 +38,20 @@ object ApiClient {
     }
 
     fun setAndPersistBaseUrl(context: android.content.Context, url: String) {
-        baseUrl = url
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        val formattedUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+        } else {
+            val withHttp = "http://$trimmed"
+            if (withHttp.endsWith("/")) withHttp else "$withHttp/"
+        }
+        baseUrl = formattedUrl
+        appContext = context.applicationContext
         try {
             context.getSharedPreferences(PREFS_NETWORK, android.content.Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_BASE_URL, baseUrl)
+                .putString(KEY_BASE_URL, formattedUrl)
                 .apply()
         } catch (_: Exception) {}
     }
@@ -68,9 +77,9 @@ object ApiClient {
                 chain.proceed(requestBuilder.build())
             }
             .addInterceptor(logging)
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }

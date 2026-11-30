@@ -87,6 +87,7 @@ def shutdown_event():
 # 1. Health Endpoint
 # -------------------------------------------------------------
 @app.get("/health", response_model=schemas.HealthResponse)
+@app.get("/api/v1/health", response_model=schemas.HealthResponse)
 def health_check():
     return {
         "status": "healthy",
@@ -495,17 +496,26 @@ def get_field_satellite_health(
 
     delta = 0.015
     adapter = CopernicusSentinelAdapter()
-    scene = adapter.query_latest_scene(
-        min_lon=field.longitude - delta,
-        min_lat=field.latitude - delta,
-        max_lon=field.longitude + delta,
-        max_lat=field.latitude + delta
-    )
+    try:
+        scene = adapter.query_latest_scene(
+            min_lon=field.longitude - delta,
+            min_lat=field.latitude - delta,
+            max_lon=field.longitude + delta,
+            max_lat=field.latitude + delta
+        )
+    except Exception as e:
+        logger.error(f"Error querying Copernicus Sentinel scene for field {field_id}: {e}")
+        scene = {
+            "status": "UNAVAILABLE",
+            "crop_health_index": None,
+            "crop_water_status_index": None,
+            "provenance": f"Copernicus STAC error: {str(e)}"
+        }
 
-    ndvi = scene.get("crop_health_index", 0.72)
-    ndwi = scene.get("crop_water_status_index", 0.45)
+    ndvi = scene.get("crop_health_index")
+    ndwi = scene.get("crop_water_status_index")
     info = interpret_ndvi(ndvi)
-    acq_date = scene.get("acquisition_time", datetime.utcnow().strftime("%Y-%m-%d"))[:10]
+    acq_date = (scene.get("acquisition_time") or datetime.utcnow().strftime("%Y-%m-%d"))[:10]
 
     record = db.query(models.SatelliteRecordModel).filter(
         models.SatelliteRecordModel.field_id == field_id
@@ -521,7 +531,10 @@ def get_field_satellite_health(
     record.chlorophyll_spad = info["chlorophyll_spad"]
     record.canopy_cover_pct = info["canopy_cover_pct"]
     record.health_status = info["status"]
-    record.layman_advice = f"{info['advice']} (Verified from {scene.get('satellite', 'Sentinel-2')} scene {scene.get('scene_id', '')})"
+    if ndvi is not None:
+        record.layman_advice = f"{info['advice']} (Verified from {scene.get('satellite', 'Sentinel-2')} scene {scene.get('scene_id', '')})"
+    else:
+        record.layman_advice = info["advice"]
     record.disclaimer = scene.get("provenance", "Copernicus Sentinel-2 MSI L2A STAC")
     record.is_sample = False
 
@@ -624,9 +637,12 @@ def get_field_satellite_history(
         for s in scenes
     ]
 
-    first_val = history[0].ndvi_value if history else 0.30
-    last_val = history[-1].ndvi_value if history else 0.75
-    trend = round(((last_val - first_val) / (first_val or 0.1)) * 100, 1)
+    first_val = history[0].ndvi_value if (history and history[0].ndvi_value is not None) else None
+    last_val = history[-1].ndvi_value if (history and history[-1].ndvi_value is not None) else None
+    if first_val is not None and last_val is not None and first_val > 0:
+        trend = round(((last_val - first_val) / first_val) * 100, 1)
+    else:
+        trend = 0.0
 
     return {
         "field_id": field_id,
@@ -1129,7 +1145,22 @@ def get_live_copernicus_satellite(
     max_lon = field.longitude + delta
     max_lat = field.latitude + delta
 
-    return CopernicusSentinelAdapter.query_latest_scene(min_lon, min_lat, max_lon, max_lat)
+    adapter = CopernicusSentinelAdapter()
+    try:
+        return adapter.query_latest_scene(
+            min_lon=min_lon,
+            min_lat=min_lat,
+            max_lon=max_lon,
+            max_lat=max_lat
+        )
+    except Exception as e:
+        logger.error(f"Error querying Copernicus Sentinel scene for field {field_id}: {e}")
+        return {
+            "status": "UNAVAILABLE",
+            "provider": "Copernicus Sentinel-2 Level-2A (ESA)",
+            "message": f"Satellite query temporarily unavailable: {str(e)}",
+            "field_id": field_id
+        }
 
 
 @app.get("/api/v1/weather/live")

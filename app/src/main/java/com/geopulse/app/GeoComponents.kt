@@ -3200,97 +3200,52 @@ fun AppSettingsSyncModule() {
 
 
                     OutlinedTextField(
-
                         value = serverUrlInput,
-
                         onValueChange = {
-
                             serverUrlInput = it
-
-                            ApiClient.baseUrl = it
-
+                            ApiClient.setAndPersistBaseUrl(context, it)
                         },
-
                         label = { Text("Server URL", fontSize = 12.sp) },
-
                         modifier = Modifier.fillMaxWidth(),
-
                         singleLine = true
-
                     )
 
-
-
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-
                         Button(
-
                             onClick = {
-
                                 coroutineScope.launch {
-
                                     testStatus = "Testing connection..."
-
                                     try {
-
                                         val resp = ApiClient.service.checkHealth()
-
                                         if (resp.isSuccessful) {
-
+                                            ApiClient.setAndPersistBaseUrl(context, serverUrlInput)
                                             testStatus = "Connected! GeoPulse API v${resp.body()?.version ?: "2.0.0"}"
-
                                         } else {
-
                                             testStatus = "Server reachable: HTTP ${resp.code()}"
-
                                         }
-
                                     } catch (e: Exception) {
-
                                         testStatus = "Connection failed: ${e.message ?: "Timeout"}"
-
                                     }
-
                                 }
-
                             },
-
                             modifier = Modifier.weight(1f).height(38.dp),
-
                             shape = RoundedCornerShape(8.dp),
-
                             colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = PineDark)
-
                         ) {
-
                             Text("Test Connection", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
                         }
-
-
 
                         OutlinedButton(
-
                             onClick = {
-
                                 serverUrlInput = "http://172.23.176.200:8000/"
-
-                                ApiClient.baseUrl = "http://172.23.176.200:8000/"
-
+                                ApiClient.setAndPersistBaseUrl(context, "http://172.23.176.200:8000/")
                                 testStatus = "Set to Host Wi-Fi IP (172.23.176.200)"
-
                             },
-
                             modifier = Modifier.weight(1f).height(38.dp),
-
                             shape = RoundedCornerShape(8.dp)
-
                         ) {
-
                             Text("Set Host IP", fontSize = 12.sp)
-
                         }
-
                     }
 
 

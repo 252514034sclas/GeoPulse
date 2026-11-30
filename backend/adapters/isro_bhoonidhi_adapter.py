@@ -78,7 +78,7 @@ class IsroBhoonidhiAdapter:
         }
 
         try:
-            with httpx.Client(timeout=12.0) as client:
+            with httpx.Client(timeout=3.0) as client:
                 resp = client.post(
                     auth_url,
                     json=payload,
@@ -106,7 +106,7 @@ class IsroBhoonidhiAdapter:
         token = self.authenticate()
         if token:
             try:
-                with httpx.Client(timeout=10.0) as client:
+                with httpx.Client(timeout=3.0) as client:
                     resp = client.get(
                         f"{BHOONIDHI_BASE_URL}/data/collections",
                         headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}
@@ -189,7 +189,7 @@ class IsroBhoonidhiAdapter:
                 search_body["collections"] = [collection]
 
             try:
-                with httpx.Client(timeout=15.0) as client:
+                with httpx.Client(timeout=3.0) as client:
                     resp = client.post(
                         f"{BHOONIDHI_BASE_URL}/data/search",
                         json=search_body,

@@ -107,10 +107,10 @@ class SatelliteRecordSchema(BaseModel):
     id: int
     field_id: int
     recorded_date: str
-    ndvi_value: float
-    ndwi_value: float
-    chlorophyll_spad: float
-    canopy_cover_pct: float
+    ndvi_value: Optional[float] = None
+    ndwi_value: Optional[float] = None
+    chlorophyll_spad: Optional[float] = None
+    canopy_cover_pct: Optional[float] = None
     health_status: str
     layman_advice: str
     is_sample: bool
@@ -126,7 +126,7 @@ class SatelliteHistoryResponse(BaseModel):
     field_id: int
     field_name: str
     crop_type: str
-    latest_ndvi: float
+    latest_ndvi: Optional[float] = None
     growth_trend_pct: float
     history: List[SatelliteRecordSchema]
 
