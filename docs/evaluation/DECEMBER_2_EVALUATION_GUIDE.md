@@ -28,7 +28,28 @@ Before launching the demonstration:
 
 ---
 
-## 2. Recommended Live Demonstration Flow
+## 2. Notification Subsystem Status for Demonstration
+
+During evaluation, understand the exact verified status of the notification engine:
+
+| Capability | Correct Status | Demonstration Context |
+|---|---|---|
+| **Weather decision generation** | **Reported tested** | 7 agronomic rules generate field-specific warnings. |
+| **Tamil and English advisories** | **Reported tested** | Rendered in Screen 10 Alert Center in both languages. |
+| **PostgreSQL notification persistence** | **Reported tested** | Advisories persisted to `notification_events` and `notification_deliveries`. |
+| **Multi-worker advisory locking** | **Reported tested** | `pg_try_advisory_lock(88291044)` prevents concurrent worker duplicate runs. |
+| **Scheduler restart recovery** | **Reported tested** | Recovers last daily run date from database on restart. |
+| **Quiet-hours emergency bypass** | **Reported tested** | Critical/High weather warnings bypass quiet hours. |
+| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment loading verified; runs in simulation mode. |
+| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Remote Google push is NOT active; advisories delivered in-app. |
+| **In-process scheduler** | **Implemented / tested** | Operates as local asyncio daemon (06:00 IST). |
+| **External cloud scheduler** | **Not deployed** | Cloud cron (AWS EventBridge/Cloud Scheduler) not deployed. |
+| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` with in-app display. |
+| **Physical fleet delivery** | **Pending** | Tested on single phone via ADB bridge; fleet pending. |
+
+---
+
+## 3. Recommended Live Demonstration Flow
 
 ### Stage 1: Farmer Authentication & Welcome
 1. Launch GeoPulse.
@@ -66,7 +87,7 @@ Before launching the demonstration:
 
 ---
 
-## 3. Anticipated Viva & Evaluation Questions
+## 4. Anticipated Viva & Evaluation Questions
 
 ### Q1: How does GeoPulse calculate crop water requirements?
 > **Answer:** GeoPulse uses the FAO-56 single-crop coefficient methodology. Reference evapotranspiration ($ET_0$) is computed using the Penman-Monteith equation fed by Open-Meteo radiation, temperature, and wind data. Field crop coefficients ($K_c$) are applied based on phenological stage to track root-zone soil water depletion against Readily Available Water ($RAW$).

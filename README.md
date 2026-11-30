@@ -22,9 +22,28 @@ Smallholder farmers across Tamil Nadu and the Cauvery Delta face escalating clim
 
 ---
 
-## 2. Verified Implementation Status Matrix
+## 2. Notification Subsystem Verification Status
 
-In adherence to technical accuracy and open-source integrity, the table below documents the verified state of all subsystems:
+In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
+
+| Capability | Correct Status | Operational Reality |
+|---|---|---|
+| **Weather decision generation** | **Reported tested** | 7 agricultural rules evaluated (spray safety, rain postponement, heatwave, crop water stress, fertilizer top-dressing). Verified via 20/20 automated tests. |
+| **Tamil and English advisories** | **Reported tested** | Decision engine outputs dual-language advisories with authentic agricultural terminology. |
+| **PostgreSQL notification persistence** | **Reported tested** | Generated advisories and delivery tracking logs are committed to `notification_events` and `notification_deliveries` tables with foreign keys and deduplication hashes. |
+| **Multi-worker advisory locking** | **Reported tested** | PostgreSQL session-level distributed advisory lock (`SELECT pg_try_advisory_lock(88291044)`) prevents concurrent workers from running duplicate evaluations. |
+| **Scheduler restart recovery** | **Reported tested** | Scheduler queries `NotificationEventModel.created_at` on startup to recover `_last_run_at` and `_last_daily_run_date`, preventing duplicate morning runs after server restarts. |
+| **Quiet-hours emergency bypass** | **Reported tested** | CRITICAL and HIGH priority weather warnings bypass 22:00–06:00 IST quiet hours; LOW and MEDIUM routine advisories are suppressed during quiet hours. |
+| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment variable credential loading (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) verified. Real-time status reported at `GET /api/v1/notifications/fcm/status`. |
+| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Backend operates in `SIMULATION_MODE`. No production Google Service Account key is configured in the environment. Real FCM messages are NOT transmitted across the public internet to Google FCM servers. |
+| **In-process scheduler** | **Implemented / tested** | Asynchronous in-process timer daemon running inside Uvicorn, evaluating daily at 06:00 IST in `Asia/Kolkata`. |
+| **External cloud scheduler** | **Not deployed** | Dedicated cloud cron/scheduler infrastructure (e.g., AWS EventBridge, GCP Cloud Scheduler, Celery Beat) is not deployed in this environment. |
+| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` (`sdk_gphone16k_x86_64`); in-app Alert Center (Screen 10) successfully renders active bilingual advisories. |
+| **Physical fleet delivery** | **Pending** | Multi-device physical fleet acceptance testing remains pending live production rollout. Tested on individual test phone via ADB bridge. |
+
+---
+
+## 3. General Platform Feature Verification Matrix
 
 | Feature / Subsystem | Implementation Status | Verification Evidence | Operational Details |
 |---|---|---|---|
@@ -35,12 +54,11 @@ In adherence to technical accuracy and open-source integrity, the table below do
 | **Bilingual Localization** | **Implemented & Verified** | String bundle tests pass | 100% English and Tamil UI coverage with persistent selection |
 | **In-App Advisories** | **Implemented & Verified** | Verified on emulator UI | Screen 10 Alert Center renders Tamil & English field advisories |
 | **Satellite STAC Discovery** | **Partially Verified** | STAC API returns scene metadata | Genuine ESA metadata; spectral indices use Field 1 cache |
-| **Remote Push Notifications** | **Simulated** | `is_simulation_mode: true` | Operates in simulation mode pending cloud Google Service Account |
 | **Physical Device Testing** | **Tested via ADB Bridge** | Single phone tested (OPPO CPH2761) | Physical fleet rollout pending live field distribution |
 
 ---
 
-## 3. Technology Stack
+## 4. Technology Stack
 
 ```
 Mobile Client (Android):
@@ -65,7 +83,7 @@ External Data Providers:
 
 ---
 
-## 4. System Architecture
+## 5. System Architecture
 
 ```mermaid
 flowchart TD
@@ -111,7 +129,7 @@ flowchart TD
 
 ---
 
-## 5. Application Screenshots
+## 6. Application Screenshots
 
 The screenshots below illustrate genuine runtime execution captured from the application:
 
@@ -127,9 +145,9 @@ The screenshots below illustrate genuine runtime execution captured from the app
 
 ---
 
-## 6. Quick Start & Setup Instructions
+## 7. Quick Start & Setup Instructions
 
-### 6.1 Backend Setup (Windows PowerShell)
+### 7.1 Backend Setup (Windows PowerShell)
 1. **Start PostgreSQL 18:**
    ```powershell
    & "C:\Users\SCAD LAB\pgsql\bin\postgres.exe" -D "C:\Users\SCAD LAB\pgsql\data" -p 5432
@@ -145,7 +163,7 @@ The screenshots below illustrate genuine runtime execution captured from the app
    curl.exe http://localhost:8000/health
    ```
 
-### 6.2 Android Application Build & Run
+### 7.2 Android Application Build & Run
 1. Set `JAVA_HOME` to JDK 17 (or Android Studio JBR):
    ```powershell
    $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
@@ -171,7 +189,7 @@ Detailed installation guides are available in:
 
 ---
 
-## 7. Comprehensive Documentation Directory
+## 8. Comprehensive Documentation Directory
 
 - [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) — Technical component breakdown and sequence diagrams.
 - [API Reference](docs/api/API_REFERENCE.md) — Documentation of all 61 endpoints, request/response schemas, and auth.
@@ -179,10 +197,11 @@ Detailed installation guides are available in:
 - [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — 83 automated tests (28 Android, 55 Backend).
 - [December 2 Evaluation Guide](docs/evaluation/DECEMBER_2_EVALUATION_GUIDE.md) — Viva questions, pre-flight checklist, and demo walkthrough.
 - [Authoritative Project Status](project-context/CURRENT_PROJECT_STATUS.md) — Current releases, verified features, and known issues.
+- [Known Issues & Limitations](project-context/KNOWN_ISSUES.md) — Complete scientific, runtime, and notification limitation register.
 
 ---
 
-## 8. Release Baseline & Artifact Integrity
+## 9. Release Baseline & Artifact Integrity
 
 All release baselines are strictly preserved and cryptographically verified:
 - **Frozen Release Tag:** `v1.0.0-rc1` dereferences to commit `2083d56afe126cc6d5182013f7c388b1cd5599ac`.
@@ -194,7 +213,7 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ---
 
-## 9. Security & Privacy
+## 10. Security & Privacy
 
 1. **Zero Secret Leakage:** No private keys, production certificates, or cloud passwords are committed in VCS.
 2. **Environment Variables:** Credentials are loaded via environment variables (`DATABASE_URL`, `SECRET_KEY`, `FIREBASE_CREDENTIALS_JSON`).
@@ -203,6 +222,6 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ---
 
-## 10. License
+## 11. License
 
 GeoPulse is distributed under the **MIT License**. See `LICENSE` for details.

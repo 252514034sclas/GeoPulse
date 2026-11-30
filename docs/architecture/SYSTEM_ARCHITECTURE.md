@@ -1,6 +1,6 @@
 # GeoPulse — System Architecture & Technical Design
 
-**Document Version:** 2.0.0  
+**Document Version:** 2.1.0  
 **Last Updated:** 2026-11-30  
 **Classification:** Core Technical Architecture  
 
@@ -70,16 +70,38 @@ flowchart TD
 
 ---
 
-## 2. Subsystem Breakdown
+## 2. Notification & Scheduler Subsystem Architecture
 
-### 2.1 Android Mobile Application
+### 2.1 Capability Status Matrix
+In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
+
+| Capability | Correct Status | Operational Reality |
+|---|---|---|
+| **Weather decision generation** | **Reported tested** | 7 agricultural rules evaluated (spray safety, rain postponement, heatwave, crop water stress, fertilizer top-dressing). Verified via 20/20 automated tests. |
+| **Tamil and English advisories** | **Reported tested** | Decision engine outputs dual-language advisories with authentic agricultural terminology. |
+| **PostgreSQL notification persistence** | **Reported tested** | Generated advisories and delivery tracking logs are committed to `notification_events` and `notification_deliveries` tables with foreign keys and deduplication hashes. |
+| **Multi-worker advisory locking** | **Reported tested** | PostgreSQL session-level distributed advisory lock (`SELECT pg_try_advisory_lock(88291044)`) prevents concurrent workers from running duplicate evaluations. |
+| **Scheduler restart recovery** | **Reported tested** | Scheduler queries `NotificationEventModel.created_at` on startup to recover `_last_run_at` and `_last_daily_run_date`, preventing duplicate morning runs after server restarts. |
+| **Quiet-hours emergency bypass** | **Reported tested** | CRITICAL and HIGH priority weather warnings bypass 22:00–06:00 IST quiet hours; LOW and MEDIUM routine advisories are suppressed during quiet hours. |
+| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment variable credential loading (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) verified. Real-time status reported at `GET /api/v1/notifications/fcm/status`. |
+| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Backend operates in `SIMULATION_MODE`. No production Google Service Account key is configured in the environment. Real FCM messages are NOT transmitted across the public internet to Google FCM servers. |
+| **In-process scheduler** | **Implemented / tested** | Asynchronous in-process timer daemon running inside Uvicorn, evaluating daily at 06:00 IST in `Asia/Kolkata`. |
+| **External cloud scheduler** | **Not deployed** | Dedicated cloud cron/scheduler infrastructure (e.g., AWS EventBridge, GCP Cloud Scheduler, Celery Beat) is not deployed in this environment. |
+| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` (`sdk_gphone16k_x86_64`); in-app Alert Center (Screen 10) successfully renders active bilingual advisories. |
+| **Physical fleet delivery** | **Pending** | Multi-device physical fleet acceptance testing remains pending live production rollout. Tested on individual test phone via ADB bridge. |
+
+---
+
+## 3. Subsystem Breakdown
+
+### 3.1 Android Mobile Application
 - **Language & Framework:** Kotlin 2.0 with Jetpack Compose (Declarative UI).
 - **Target SDK:** Android 37 (Android 16), Compile SDK: 35, Min SDK: 26 (Android 8.0 Oreo).
 - **GIS Mapping:** MapLibre Native SDK (`org.maplibre.gl:android-sdk:11.5.1`) with custom Esri World Imagery raster basemaps, OpenStreetMap vector tiles, and GeoJSON polygon boundary drawing.
 - **Networking:** Retrofit 2 with OkHttp 4, HttpLoggingInterceptor, and automatic JWT bearer token attachment.
 - **Bilingual Engine:** `GeoLanguageManager` providing real-time runtime language switching between English and Tamil (தமிழ்) with configuration persistence.
 
-### 2.2 FastAPI Backend Application
+### 3.2 FastAPI Backend Application
 - **Framework:** FastAPI 0.115 on Python 3.11 with asynchronous Uvicorn server (`0.0.0.0:8000`).
 - **ORM & Data Modeling:** SQLAlchemy 2.0 with GeoAlchemy2 for spatial coordinates and PostgreSQL 18.7 backend.
 - **Security:** PBKDF2-HMAC-SHA256 password hashing (OWASP-recommended 600,000 iterations), HMAC-SHA256 JWT tokens, and strict ownership validation (`get_current_user_strict`).
@@ -87,9 +109,9 @@ flowchart TD
 
 ---
 
-## 3. Agricultural Intelligence & Decision Engines
+## 4. Agricultural Intelligence & Decision Engines
 
-### 3.1 FAO-56 Hydrological Water Balance Engine
+### 4.1 FAO-56 Hydrological Water Balance Engine
 Calculates daily crop evapotranspiration ($ET_c$) using the single-crop coefficient approach:
 $$ET_c = K_c \times ET_0$$
 Where:
@@ -97,20 +119,20 @@ Where:
 - $K_c$ is dynamic crop coefficient based on phenological stage (Initial, Vegetative, Mid-Season, Late-Season).
 - Depletion balance: Tracks root-zone water depletion ($D_{r,i}$) against total available water ($TAW$) and readily available water ($RAW = p \times TAW$).
 
-### 3.2 Weather & Spray Window Safety Engine
+### 4.2 Weather & Spray Window Safety Engine
 Evaluates real-time microclimate conditions for agrochemical and foliar nutrient spraying:
 - **Wind Speed:** Optimal (3–12 km/h); High drift risk (>15 km/h); Inversion drift (<3 km/h).
 - **Delta T ($\Delta T$):** Calculated from dry bulb and wet bulb temperatures. Optimal (2°C–8°C). Rapid droplet evaporation (>10°C).
 - **Precipitation Probability:** Postpones spray if rain probability >40% within next 6 hours to prevent chemical wash-off.
 
-### 3.3 Multi-Source Earth Observation Coordination
+### 4.3 Multi-Source Earth Observation Coordination
 Coordinates optical multispectral imagery from:
 1. **Copernicus Sentinel-2C MSI L2A (10m):** Red (B4), NIR (B8), and SWIR (B11) for NDVI and NDMI calculation.
 2. **ISRO Resourcesat-2/2A LISS-III (23.5m):** Regional agricultural monitoring across the Indian subcontinent.
 
 ---
 
-## 4. Security & Network Data Flow
+## 5. Security & Network Data Flow
 
 ```mermaid
 sequenceDiagram

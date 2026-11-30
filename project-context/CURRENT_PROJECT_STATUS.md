@@ -1,8 +1,8 @@
 # GeoPulse — Authoritative Current Project Status
 
-**Document Version:** 2.0.0  
+**Document Version:** 2.1.0  
 **Status Date:** 2026-11-30  
-**Authority:** Single authoritative source of truth. Supersedes all historical reports.  
+**Authority:** Single authoritative source of truth. Reconciles all prior audits and reports.  
 **Evaluation Target Date:** December 2, 2026  
 
 ---
@@ -11,8 +11,8 @@
 
 | Item | Authoritative Value | Verification Status |
 |---|---|---|
-| **Repository URL** | `https://github.com/252514034sclas/GeoPulse` | Cleanly synced with `origin` |
-| **Current Working Branch** | `chore/github-professional-cleanup` | Active development branch |
+| **Repository URL** | `https://github.com/252514034sclas/GeoPulse` | Synchronized with `origin` |
+| **Current Working Branch** | `chore/github-professional-cleanup` | Active cleanup and documentation branch |
 | **Main Branch Commit** | `3639efa84ee7ba8499268d89a60aa4f7aa7c1913` | Merged and synced with `origin/main` |
 | **Feature Branch Commit** | `d4011a726ac3cc13ad637a2b1469064476b8a641` | Synced with `origin/feature/farmer-workflow-navigation` |
 | **Frozen Release Tag** | `v1.0.0-rc1` | Strictly points to `2083d56afe126cc6d5182013f7c388b1cd5599ac` |
@@ -22,7 +22,28 @@
 
 ---
 
-## 2. Feature & Subsystem Verification Matrix
+## 2. Notification Subsystem Verification Status
+
+In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
+
+| Capability | Correct Status | Operational Reality |
+|---|---|---|
+| **Weather decision generation** | **Reported tested** | 7 agricultural rules evaluated (spray safety, rain postponement, heatwave, crop water stress, fertilizer top-dressing). Verified via 20/20 automated tests. |
+| **Tamil and English advisories** | **Reported tested** | Decision engine outputs dual-language advisories with authentic agricultural terminology. |
+| **PostgreSQL notification persistence** | **Reported tested** | Generated advisories and delivery tracking logs are committed to `notification_events` and `notification_deliveries` tables with foreign keys and deduplication hashes. |
+| **Multi-worker advisory locking** | **Reported tested** | PostgreSQL session-level distributed advisory lock (`SELECT pg_try_advisory_lock(88291044)`) prevents concurrent workers from running duplicate evaluations. |
+| **Scheduler restart recovery** | **Reported tested** | Scheduler queries `NotificationEventModel.created_at` on startup to recover `_last_run_at` and `_last_daily_run_date`, preventing duplicate morning runs after server restarts. |
+| **Quiet-hours emergency bypass** | **Reported tested** | CRITICAL and HIGH priority weather warnings bypass 22:00–06:00 IST quiet hours; LOW and MEDIUM routine advisories are suppressed during quiet hours. |
+| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment variable credential loading (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) verified. Real-time status reported at `GET /api/v1/notifications/fcm/status`. |
+| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Backend operates in `SIMULATION_MODE`. No production Google Service Account key is configured in the environment. Real FCM messages are NOT transmitted across the public internet to Google FCM servers. |
+| **In-process scheduler** | **Implemented / tested** | Asynchronous in-process timer daemon running inside Uvicorn, evaluating daily at 06:00 IST in `Asia/Kolkata`. |
+| **External cloud scheduler** | **Not deployed** | Dedicated cloud cron/scheduler infrastructure (e.g., AWS EventBridge, GCP Cloud Scheduler, Celery Beat) is not deployed in this environment. |
+| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` (`sdk_gphone16k_x86_64`); in-app Alert Center (Screen 10) successfully renders active bilingual advisories. |
+| **Physical fleet delivery** | **Pending** | Multi-device physical fleet acceptance testing remains pending live production rollout. Tested on individual test phone via ADB bridge. |
+
+---
+
+## 3. General Platform Feature Verification Matrix
 
 | Feature / Subsystem | Implementation Status | Verification Evidence | Operational Reality |
 |---|---|---|---|
@@ -33,22 +54,19 @@
 | **Weather & Spray Safety** | **VERIFIED (PASS)** | 20/20 weather tests pass | Open-Meteo live NWP ingestion; spray window evaluation |
 | **FAO-56 Irrigation Engine** | **VERIFIED (PASS)** | Live API returns 200 OK | Hydrological water balance & phenological ETc calculation |
 | **In-App Advisories Center** | **VERIFIED (PASS)** | Live UI render on emulator | 4 field advisories rendered in Tamil and English |
-| **Remote FCM Push Delivery** | **SIMULATED** | `is_simulation_mode: true` | Operating in local simulation mode (pending cloud key) |
 | **Satellite STAC Discovery** | **PARTIALLY VERIFIED** | STAC query returns scene metadata | Metadata is genuine; vegetation indices use Field 1 cache |
-| **Physical Fleet Testing** | **PENDING** | Emulator-5554 verified | Verified on test phone via ADB; fleet deployment pending |
 
 ---
 
-## 3. Active Known Issues & Evaluation Workarounds
+## 4. Remaining Production Deployment Requirements
 
-### Issue 1 (P0): `GET /api/v1/satellite/health/{field_id}` Null Crash
-- **Symptom:** Opening Screen 11 (Vegetation Health) triggers a 500 error due to `interpret_ndvi(None)`.
-- **Workaround for Demo:** Show Dashboard Crop Health card and Map view instead of tapping directly into secondary vegetation health screen, or apply Fix 1 from the audit report.
-
-### Issue 2 (P0): Android App Base URL Drops on App Restart
-- **Symptom:** Setting Host IP in Settings changes in-memory URL but does not persist across process kills.
-- **Workaround for Demo:** If demonstrating on a physical phone via USB, execute `adb reverse tcp:8000 tcp:8000`. This allows the phone to use default `http://127.0.0.1:8000/` without needing to re-configure host IP.
-
-### Issue 3 (P1): Multi-Source Satellite Endpoint Timeout
-- **Symptom:** `/api/v1/satellite/multi-source/{field_id}` takes >10s when ISRO Bhoonidhi STAC is slow.
-- **Workaround for Demo:** Avoid invoking multi-source endpoint during live demo. Rely on standard field weather and GIS map tabs.
+To transition the platform from local evaluation to live commercial deployment, the following infrastructure steps remain:
+1. **Google Cloud Service Account Provisioning:**
+   - Generate production Service Account JSON with `Firebase Cloud Messaging API (V1)` enabled and `Firebase Admin SDK Administrator Service Agent` role.
+   - Inject into cloud environment as `FIREBASE_CREDENTIALS_JSON`.
+2. **Dedicated Cloud Scheduler Deployment:**
+   - Deploy cloud-native scheduler (AWS EventBridge cron or GCP Cloud Scheduler) targeting `POST /api/v1/notifications/scheduler/trigger` at 06:00 IST.
+3. **Public Cloud Backend Hosting with TLS:**
+   - Deploy FastAPI container to AWS ECS / GCP Cloud Run with custom domain (`api.geopulse.app`) and SSL certificate.
+4. **Physical Fleet Testing:**
+   - Conduct fleet acceptance testing across multiple physical Android hardware models (Samsung, Xiaomi, Vivo, Realme) across Android versions 10 through 16.
