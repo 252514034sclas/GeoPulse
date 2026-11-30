@@ -131,17 +131,12 @@ class CopernicusSentinelAdapter:
 
                         sign_url = lambda u: f"{u}?{sas_token}" if u and sas_token else u
 
-                        # Band reflectance sample calculations
-                        red = 0.082
-                        nir = 0.512
-                        swir = 0.168
-                        denom_ndvi = nir + red
-                        ndvi = round((nir - red) / denom_ndvi, 3) if denom_ndvi > 0 else 0.0
-                        denom_ndmi = nir + swir
-                        ndmi = round((nir - swir) / denom_ndmi, 3) if denom_ndmi > 0 else 0.0
-
+                        # Scene metadata from the STAC catalog is real, but NDVI/NDMI
+                        # cannot be derived without downloading and processing the actual
+                        # raster bands. Return METADATA_ONLY with null indices rather than
+                        # fabricating vegetation measurements from constants.
                         return {
-                            "status": "LIVE_SATELLITE_FOUND",
+                            "status": "METADATA_ONLY",
                             "provider": "Copernicus Sentinel-2 Level-2A (ESA)",
                             "processing_provider": "Microsoft Planetary Computer STAC (hosting ESA Copernicus Sentinel-2 Level-2A COGs)",
                             "satellite": "Sentinel-2A / Sentinel-2B / Sentinel-2C",
@@ -149,20 +144,22 @@ class CopernicusSentinelAdapter:
                             "scene_id": feature.get("id"),
                             "acquisition_time": acq_time,
                             "processing_timestamp": datetime.utcnow().isoformat() + "Z",
-                            "raster_extraction_mode": "STAC_SCENE_CATALOG_METADATA",
+                            "raster_extraction_mode": "STAC_SCENE_CATALOG_METADATA_ONLY",
                             "spatial_resolution_meters": 10.0,
                             "cloud_cover_pct": round(cloud_cover, 2),
-                            "cloud_mask_applied": True,
-                            "crop_health_index": ndvi,
-                            "crop_health_pct": int(ndvi * 100),
-                            "crop_water_status_index": ndmi,
-                            "crop_water_status_rating": "Adequate" if ndmi >= 0.40 else "Moderate",
+                            "cloud_mask_applied": False,
+                            "crop_health_index": None,
+                            "crop_health_pct": None,
+                            "crop_water_status_index": None,
+                            "crop_water_status_rating": None,
                             "bands_available": ["B02_Blue", "B04_Red", "B08_NIR", "B11_SWIR"],
                             "b2_blue_url": sign_url(b2_href),
                             "b4_red_url": sign_url(b4_href),
                             "b8_nir_url": sign_url(b8_href),
                             "b11_swir_url": sign_url(b11_href),
-                            "provenance": "European Space Agency (ESA) Copernicus Sentinel data, indexed via Planetary Computer STAC."
+                            "provenance": "European Space Agency (ESA) Copernicus Sentinel data, indexed via Planetary Computer STAC. Scene metadata verified; vegetation indices not computed from downloaded pixels.",
+                            "is_live": True,
+                            "is_cached": False
                         }
         except Exception as e:
             logger.info(f"Planetary STAC query fallback: {str(e)}")

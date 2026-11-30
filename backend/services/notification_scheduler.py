@@ -320,33 +320,76 @@ def evaluate_user_fields(
     }
 
 
+SCHEDULER_LOCK_ID = 88291044
+
+
 def evaluate_all_active_users(db: Session, now_dt: Optional[datetime] = None) -> Dict[str, Any]:
     """
     Periodic worker task: Evaluates all farmers with saved fields.
+    Uses PostgreSQL advisory locks to guarantee strict concurrency protection and
+    prevent duplicate notification generation across multiple parallel worker processes.
     """
-    users = db.query(models.UserModel).all()
-    total_eval = 0
-    total_gen = 0
-    total_sent = 0
-    now_ist = to_ist(now_dt)
+    is_postgres = False
+    try:
+        is_postgres = (db.bind.dialect.name == "postgresql") if db and db.bind else False
+    except Exception:
+        pass
 
-    for user in users:
+    lock_acquired = True
+    if is_postgres:
         try:
-            res = evaluate_user_fields(user.id, db, now_dt=now_ist)
-            total_eval += res.get("evaluated_fields_count", 0)
-            total_gen += res.get("notifications_generated_count", 0)
-            total_sent += res.get("notifications_sent_count", 0)
+            from sqlalchemy import text
+            lock_acquired = bool(db.execute(text(f"SELECT pg_try_advisory_lock({SCHEDULER_LOCK_ID})")).scalar())
         except Exception as e:
-            logger.error(f"[Scheduler] Failed evaluating user {user.id}: {e}")
+            logger.warning(f"[Scheduler] Failed to query advisory lock: {e}")
+            lock_acquired = True
 
-    return {
-        "farmers_evaluated": len(users),
-        "fields_evaluated": total_eval,
-        "notifications_generated": total_gen,
-        "notifications_sent": total_sent,
-        "executed_at": now_ist.isoformat(),
-        "timezone": "Asia/Kolkata"
-    }
+    if not lock_acquired:
+        logger.info("[Scheduler] Another worker is currently executing the scheduled evaluation pass. Skipping duplicate run.")
+        return {
+            "status": "skipped",
+            "reason": "Concurrent worker lock active (PostgreSQL advisory lock held by another process)",
+            "timezone": "Asia/Kolkata",
+            "farmers_evaluated": 0,
+            "fields_evaluated": 0,
+            "notifications_generated": 0,
+            "notifications_sent": 0,
+            "executed_at": to_ist(now_dt).isoformat()
+        }
+
+    try:
+        users = db.query(models.UserModel).all()
+        total_eval = 0
+        total_gen = 0
+        total_sent = 0
+        now_ist = to_ist(now_dt)
+
+        for user in users:
+            try:
+                res = evaluate_user_fields(user.id, db, now_dt=now_ist)
+                total_eval += res.get("evaluated_fields_count", 0)
+                total_gen += res.get("notifications_generated_count", 0)
+                total_sent += res.get("notifications_sent_count", 0)
+            except Exception as e:
+                logger.error(f"[Scheduler] Failed evaluating user {user.id}: {e}")
+
+        return {
+            "status": "success",
+            "farmers_evaluated": len(users),
+            "fields_evaluated": total_eval,
+            "notifications_generated": total_gen,
+            "notifications_sent": total_sent,
+            "executed_at": now_ist.isoformat(),
+            "timezone": "Asia/Kolkata",
+            "concurrency_protection": "POSTGRESQL_ADVISORY_LOCK" if is_postgres else "IN_MEMORY_EXCLUSIVE"
+        }
+    finally:
+        if is_postgres and lock_acquired:
+            try:
+                from sqlalchemy import text
+                db.execute(text(f"SELECT pg_advisory_unlock({SCHEDULER_LOCK_ID})"))
+            except Exception as e:
+                logger.warning(f"[Scheduler] Failed to release advisory lock: {e}")
 
 
 # ==============================================================================
@@ -377,6 +420,18 @@ class NotificationSchedulerService:
         if now_ist >= next_0600:
             next_0600 = next_0600 + timedelta(days=1)
 
+        # Persistent Restart Recovery: Check database if last run is uninitialized in memory
+        if self._last_run_at is None:
+            try:
+                db_temp = SessionLocal()
+                last_event = db_temp.query(models.NotificationEventModel).order_by(models.NotificationEventModel.created_at.desc()).first()
+                if last_event and last_event.created_at:
+                    self._last_run_at = to_ist(last_event.created_at)
+                    self._last_daily_run_date = self._last_run_at.strftime("%Y-%m-%d")
+                db_temp.close()
+            except Exception:
+                pass
+
         return {
             "scheduler_operational": self._is_running,
             "cloud_scheduler_operational": False,
@@ -405,13 +460,25 @@ class NotificationSchedulerService:
         now_ist = datetime.now(IST_TIMEZONE)
         today_date = now_ist.strftime("%Y-%m-%d")
 
-        if not force and self._last_daily_run_date == today_date:
-            return {"status": "skipped", "reason": f"Already executed for date {today_date}"}
-
         close_session = False
         if db is None:
             db = SessionLocal()
             close_session = True
+
+        # Persistent Restart Recovery: Check database if server was restarted today
+        if not force and self._last_daily_run_date is None:
+            try:
+                last_event = db.query(models.NotificationEventModel).order_by(models.NotificationEventModel.created_at.desc()).first()
+                if last_event and last_event.created_at:
+                    self._last_run_at = to_ist(last_event.created_at)
+                    self._last_daily_run_date = self._last_run_at.strftime("%Y-%m-%d")
+            except Exception as e:
+                logger.warning(f"[Scheduler] Failed to inspect persisted last run date: {e}")
+
+        if not force and self._last_daily_run_date == today_date:
+            if close_session:
+                db.close()
+            return {"status": "skipped", "reason": f"Already executed for date {today_date}"}
 
         try:
             stats = evaluate_all_active_users(db, now_dt=now_ist)

@@ -34,7 +34,7 @@ from services.multi_source_satellite_service import MultiSourceSatelliteService
 from services.agri_knowledge_service import AgriculturalKnowledgeService
 from services.provider_registry import ProviderRegistry
 from services.provider_health_monitor import ProviderHealthMonitor
-from services.fcm_service import send_fcm_notification, is_simulation_mode
+from services.fcm_service import send_fcm_notification, is_simulation_mode, get_fcm_configuration_status
 from services.notification_scheduler import (
     evaluate_user_fields,
     evaluate_all_active_users,
@@ -1514,6 +1514,14 @@ def get_scheduler_status():
     for the automated background notification scheduler daemon.
     """
     return notification_scheduler.get_status()
+
+
+@app.get("/api/v1/notifications/fcm/status")
+def get_fcm_status():
+    """
+    Get real-time Firebase Admin SDK configuration, credentials status, and HTTP v1 delivery mode.
+    """
+    return get_fcm_configuration_status()
 
 
 @app.post("/api/v1/notifications/scheduler/trigger")
