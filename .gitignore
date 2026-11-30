@@ -1,37 +1,104 @@
-# Android Studio / Gradle
-*.iml
-.gradle
-.kotlin/
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+# ==============================================================================
+# GeoPulse — Professional Project .gitignore
+# Covers: Android Studio / Kotlin / Gradle / Python FastAPI / IDE / Secrets
+# ==============================================================================
 
-# Python / FastAPI Backend
-venv/
-backend/venv/
-backend/.venv/
-__pycache__/
-*.py[cod]
-*.sqlite
-*.sqlite3
-*.db
-.env
-.pytest_cache/
+# ------------------------------------------------------------------------------
+# 1. Android & Gradle Build Artifacts
+# ------------------------------------------------------------------------------
+*.iml
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+gradle-app.setting
+.bundle/
+
+# ------------------------------------------------------------------------------
+# 2. Android Studio & JetBrains IDE Machine-Specific State
+# Keep shared project settings (codeStyles, runConfigurations, misc.xml)
+# ------------------------------------------------------------------------------
+.idea/workspace.xml
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+.idea/deploymentTargetSelector.xml
+.idea/deviceHardwareInput.xml
+.idea/deviceManager.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/sonarlint/
+
+# ------------------------------------------------------------------------------
+# 3. Android Keystores & Signing Secrets (NEVER COMMIT)
+# ------------------------------------------------------------------------------
 *.jks
 *.keystore
 keystore.properties
 *.properties.local
 
-# Presentations & Scratch Media Exports
-*.pptx
-geopulse_project_timeline.png
+# ------------------------------------------------------------------------------
+# 4. Python Virtual Environments & Packages
+# ------------------------------------------------------------------------------
+venv/
+backend/venv/
+backend/.venv/
+env/
+ENV/
+.venv/
+
+# ------------------------------------------------------------------------------
+# 5. Python Bytecode, Caches & Test Artifacts
+# ------------------------------------------------------------------------------
+__pycache__/
+*/__pycache__/
+*/*/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.cover
+
+# ------------------------------------------------------------------------------
+# 6. Environment Configurations & Secrets
+# Keep template examples tracked
+# ------------------------------------------------------------------------------
+.env
+backend/.env
+*.env.local
+*.env.production
+!.env.example
+!backend/.env.example
+
+# ------------------------------------------------------------------------------
+# 7. Local Databases (PostgreSQL dumps, SQLite scratch)
+# ------------------------------------------------------------------------------
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+backend/geopulse.db
+backend/geopulse_sqlite_backup_pre_postgres.db
+
+# ------------------------------------------------------------------------------
+# 8. Scratch Reports & Temporary UI Dumps
+# ------------------------------------------------------------------------------
+.artifacts/
+backend/ui_*.xml
+*.artifact.md
+
+# ------------------------------------------------------------------------------
+# 9. Operating System Artifacts
+# ------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+ehthumbs.db
+[Nn]on[Dd]ebug/
