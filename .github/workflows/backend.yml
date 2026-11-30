@@ -1,0 +1,40 @@
+name: GeoPulse Backend Quality Check
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'chore/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-test:
+    name: Backend Syntax & Automated Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Python Syntax & Compilation Verification
+        run: |
+          python -m compileall backend/
+
+      - name: Run Automated Backend Tests
+        run: |
+          cd backend
+          python -m unittest test_production_delivery_closure.py test_fcm_notifications.py
