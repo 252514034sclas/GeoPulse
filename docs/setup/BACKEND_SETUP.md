@@ -1,71 +1,205 @@
 # GeoPulse — Backend Setup & Installation Guide
 
-**Platform:** Python 3.11+ / FastAPI / SQLAlchemy / PostgreSQL 18.7  
-**Operating System:** Windows / Linux / macOS  
+**Audience:** Developers, Contributors, and Evaluators  
+**Platform:** Python 3.11+ / FastAPI / SQLAlchemy / PostgreSQL 18.7 or SQLite  
+**Supported Operating Systems:** Windows, macOS, Linux  
 
 ---
 
-## 1. Prerequisites
+## 1. System Prerequisites
 
-1. **Python:** Python 3.11.x (installed in `backend\venv` or system).
-2. **PostgreSQL Server:** PostgreSQL 18.x with PostGIS spatial extension.
-3. **Database Client:** `psql` or pgAdmin 4.
+Before installing the GeoPulse backend, ensure the following software is installed on your computer:
 
----
+| Dependency | Minimum Version | Installation Link / Command |
+|---|---|---|
+| **Python** | 3.11.x (or 3.12) | [python.org/downloads](https://www.python.org/downloads/) |
+| **Git** | 2.30+ | [git-scm.com](https://git-scm.com/) |
+| **Database** | SQLite (built-in) or PostgreSQL 18+ | SQLite is pre-installed with Python. PostgreSQL installer: [postgresql.org](https://www.postgresql.org/download/) |
 
-## 2. Virtual Environment Setup (Windows PowerShell)
-
-1. Open PowerShell and navigate to the backend directory:
-   ```powershell
-   cd "C:\Users\SCAD LAB\AndroidStudioProjects\GeoPulse\backend"
-   ```
-2. Activate the existing virtual environment:
-   ```powershell
-   .\venv\Scripts\Activate.ps1
-   ```
-   *(If script execution is disabled: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
-
-3. Verify dependencies:
-   ```powershell
-   pip install -r requirements.txt
-   ```
+> [!TIP]
+> **Beginner Friendly — Zero Database Setup:** You do **not** need to install PostgreSQL to run, evaluate, or contribute to GeoPulse! GeoPulse includes full out-of-the-box support for **local SQLite** (`sqlite:///./geopulse.db`), allowing you to launch the API and run automated tests in seconds.
 
 ---
 
-## 3. Database Initialization & Schema
+## 2. Step-by-Step Installation
 
-1. Ensure the PostgreSQL 18 server daemon is active:
-   ```powershell
-   & "C:\Users\SCAD LAB\pgsql\bin\postgres.exe" -D "C:\Users\SCAD LAB\pgsql\data" -p 5432
-   ```
-2. Verify database connection in `.env`:
-   ```env
-   DATABASE_URL=postgresql://geopulse_admin:<YOUR_PASSWORD>@127.0.0.1:5432/geopulse_db
-   ```
-3. Run migrations via Alembic:
-   ```powershell
-   alembic upgrade head
-   ```
-
----
-
-## 4. Starting the FastAPI Backend Server
-
-Run Uvicorn binding to `0.0.0.0` on port `8000`:
-```powershell
-python -m uvicorn main:app --host 0.0.0.0 --port 8000
+### Step 1: Clone the Repository & Open Backend
+Open your terminal or command prompt:
+```bash
+git clone https://github.com/252514034sclas/GeoPulse.git
+cd GeoPulse/backend
 ```
-Server status:
-- Interactive OpenAPI Docs: `http://localhost:8000/docs`
-- Health Check: `http://localhost:8000/health`
-- Scheduler Status: `http://localhost:8000/api/v1/notifications/scheduler/status`
+
+### Step 2: Create & Activate Virtual Environment
+A Python virtual environment ensures project dependencies do not interfere with your system packages.
+
+- **Windows (PowerShell):**
+  ```powershell
+  python -m venv venv
+  .\venv\Scripts\Activate.ps1
+  ```
+  *(If you see an execution policy error, run: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
+
+- **Windows (Command Prompt / CMD):**
+  ```cmd
+  python -m venv venv
+  venv\Scripts\activate.bat
+  ```
+
+- **macOS & Linux (Bash or Zsh):**
+  ```bash
+  python3 -m venv venv
+  source venv/bin/activate
+  ```
+
+*(Your terminal prompt should now display `(venv)` at the beginning).*
+
+### Step 3: Install Required Dependencies
+Upgrade `pip` and install all required packages:
+```bash
+pip install --upgrade pip
+pip install -r requirements.txt
+```
 
 ---
 
-## 5. Running Backend Automated Tests
+## 3. Environment Configuration (`.env`)
 
-Run the full unit and regression test suite:
-```powershell
-python -m unittest test_production_delivery_closure.py test_weather_accuracy_audit.py test_notification_audit.py test_fcm_notifications.py
+GeoPulse loads runtime configuration from `backend/.env`. A complete template is provided in `backend/.env.example`.
+
+Create your local `.env` file by copying the template:
+- **Windows (PowerShell / CMD):**
+  ```cmd
+  copy .env.example .env
+  ```
+- **macOS / Linux:**
+  ```bash
+  cp .env.example .env
+  ```
+
+### Quick Start Database Configuration
+
+Open `backend/.env` in any text editor. By default, it is configured for SQLite:
+```env
+DATABASE_URL=sqlite:///./geopulse.db
+SECRET_KEY=geopulse_dev_secret_key_change_in_production_2026
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_SECONDS=604800
 ```
-Expected output: **55 tests passed in ~4.5 seconds**.
+
+> [!NOTE]
+> All external APIs (Copernicus, Bhoonidhi, Weather, AGMARKNET) are configured with graceful degradation. If you do not have external API keys, the server will operate in simulation/cached benchmark mode with zero crashes.
+
+---
+
+## 4. (Optional) Production PostgreSQL 18 Setup
+
+If you want to run against a full PostgreSQL 18 instance with PostGIS:
+
+### 1. Install PostgreSQL & PostGIS
+- **Windows:** Download and install from [EnterpriseDB](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads).
+- **macOS (Homebrew):**
+  ```bash
+  brew install postgresql@18 postgis
+  brew services start postgresql@18
+  ```
+- **Ubuntu / Debian:**
+  ```bash
+  sudo apt update
+  sudo apt install postgresql postgresql-contrib postgis
+  sudo systemctl start postgresql
+  ```
+
+### 2. Create the Database & User
+Open `psql` as administrator:
+```sql
+CREATE DATABASE geopulse_db;
+CREATE USER geopulse_admin WITH PASSWORD 'your_secure_password';
+GRANT ALL PRIVILEGES ON DATABASE geopulse_db TO geopulse_admin;
+\c geopulse_db
+CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+### 3. Update `backend/.env`
+```env
+DATABASE_URL=postgresql://geopulse_admin:your_secure_password@localhost:5432/geopulse_db
+```
+
+### 4. Run Migrations
+```bash
+alembic upgrade head
+```
+
+---
+
+## 5. Starting the FastAPI Backend Server
+
+With your virtual environment activated, launch Uvicorn:
+
+```bash
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+The server will start listening at `http://0.0.0.0:8000`:
+- **API Health Check:** [http://localhost:8000/health](http://localhost:8000/health)
+- **Interactive Swagger Documentation:** [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Alternative ReDoc UI:** [http://localhost:8000/redoc](http://localhost:8000/redoc)
+- **Scheduler Telemetry:** [http://localhost:8000/api/v1/notifications/scheduler/status](http://localhost:8000/api/v1/notifications/scheduler/status)
+
+Press `Ctrl + C` to stop the server.
+
+---
+
+## 6. Running Automated Tests
+
+GeoPulse includes a test suite with 161 backend tests ensuring agricultural decision logic, satellite ingestion, weather forecasting, and security rules remain reliable.
+
+Run the test suites with Python's built-in `unittest` runner:
+
+### Core Integration & Satellite Tests:
+```bash
+python -m unittest test_bhoonidhi_integration.py -v
+```
+
+### Weather Decision & Notification Audit:
+```bash
+python -m unittest test_weather_accuracy_audit.py test_notification_audit.py test_production_delivery_closure.py -v
+```
+
+### Complete Satellite Pipeline & Prediction Engine:
+```bash
+python -m unittest test_complete_satellite_pipeline.py test_agricultural_prediction_engine.py test_satellite_p0_fixes.py -v
+```
+
+### Run All Passing Suites:
+```bash
+python -m unittest test_bhoonidhi_integration.py test_production_delivery_closure.py test_weather_accuracy_audit.py test_notification_audit.py test_fcm_notifications.py test_fcm_real_integration.py test_final_release_security.py
+```
+
+---
+
+## 7. Troubleshooting & Common Issues
+
+### Issue 1: PowerShell Script Execution Error
+* **Symptom:** `cannot be loaded because running scripts is disabled on this system.`
+* **Fix:** Open PowerShell and run:
+  ```powershell
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+  ```
+  Then re-run `.\venv\Scripts\Activate.ps1`.
+
+### Issue 2: Port 8000 Already in Use
+* **Symptom:** `[Errno 10048] error while attempting to bind on address ('0.0.0.0', 8000)`
+* **Fix:** Another process (e.g. an existing Uvicorn instance) is occupying port 8000. Run on a different port:
+  ```bash
+  python -m uvicorn main:app --host 0.0.0.0 --port 8001
+  ```
+  *(Remember to update the port in your mobile client settings if changed).*
+
+### Issue 3: Missing Dependencies or C++ Build Tools
+* **Symptom:** Error installing `tifffile`, `numpy`, or `shapely`.
+* **Fix:** Upgrade `pip` to the latest version so pre-compiled wheels are fetched automatically:
+  ```bash
+  python -m pip install --upgrade pip setuptools wheel
+  pip install -r requirements.txt
+  ```

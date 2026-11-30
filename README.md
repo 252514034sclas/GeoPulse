@@ -4,7 +4,7 @@
 [![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Database - PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018%20%2B%20PostGIS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native-000000?logo=maplibre&logoColor=white)](https://maplibre.org/)
-[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#11-license)
+[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#12-license)
 
 > **GeoPulse** is an AI-powered precision agriculture and climate-smart farming platform engineered to assist smallholder and commercial farmers in South India. The system unites high-resolution multispectral satellite data, Open-Meteo numerical weather predictions (NWP), FAO-56 hydrological water balance modeling, and intelligent bilingual push advisories into an Android application (Kotlin & Jetpack Compose).
 
@@ -85,7 +85,7 @@ Mobile Client (Android):
 Backend Core:
 ├── Framework: FastAPI 0.115 (Python 3.11 asynchronous)
 ├── ORM & Spatial: SQLAlchemy 2.0, GeoAlchemy2, Shapely
-├── Database: PostgreSQL 18.7 with PostGIS 3.5
+├── Database: PostgreSQL 18.7 with PostGIS 3.5 (or local SQLite for dev)
 ├── Security: PBKDF2-HMAC-SHA256 (600,000 rounds), HMAC-SHA256 JWT
 └── Concurrency: PostgreSQL distributed advisory locks (pg_try_advisory_lock)
 
@@ -97,7 +97,68 @@ External Data Providers:
 
 ---
 
-## 5. System Architecture
+## 5. Repository Project Structure
+
+```
+GeoPulse/
+├── app/                                  # Android Application (Kotlin + Jetpack Compose)
+│   ├── src/main/java/com/geopulse/app/
+│   │   ├── MainActivity.kt               # Main entry point & runtime permission routing
+│   │   ├── GeoComponents.kt              # Core Compose UI components & 30 farm screens
+│   │   ├── Screen1Activity.kt...         # Dedicated Activity controllers for key workflows
+│   │   ├── network/                      # Retrofit REST API client, services & DTO models
+│   │   │   ├── ApiClient.kt              # Retrofit & OkHttp client with auth interceptor
+│   │   │   ├── GeoPulseApiService.kt     # Retrofit endpoint declarations
+│   │   │   ├── GeoPulseRepository.kt     # Repository pattern data layer
+│   │   │   └── NetworkModels.kt          # Serialized network data transfer objects
+│   │   ├── notifications/                # Firebase Cloud Messaging & notification channels
+│   │   ├── map/                          # MapLibre native GIS map components & basemaps
+│   │   │   └── MapLibreGisMap.kt         # Vector/raster basemap rendering & polygon layer
+│   │   ├── ui/premium/                   # Modern Material 3 dashboard & telemetry cards
+│   │   └── util/                         # GeoLanguageManager (Tamil/English localization)
+│   ├── src/main/res/                     # Drawables, layouts, vector assets & security configs
+│   └── src/test/                         # Android automated unit tests (28 tests)
+│
+├── backend/                              # Python FastAPI REST API Backend
+│   ├── main.py                           # FastAPI application entry point & 61 route handlers
+│   ├── database.py                       # SQLAlchemy engine, session maker & connection pool
+│   ├── models.py                         # SQLAlchemy ORM models (Fields, Satellite, Alerts)
+│   ├── schemas.py                        # Pydantic request/response validation schemas
+│   ├── adapters/                         # External satellite & climate provider adapters
+│   │   ├── isro_bhoonidhi_adapter.py     # Official ISRO / NRSC Bhoonidhi STAC adapter
+│   │   ├── copernicus_adapter.py         # ESA Copernicus Data Space Sentinel-2 adapter
+│   │   └── nasa_power_adapter.py         # NASA POWER agroclimatology adapter
+│   ├── services/                         # Core agronomic intelligence & prediction engines
+│   │   ├── agricultural_decision_engine.py   # 7-rule bilingual advisory engine
+│   │   ├── agricultural_prediction_engine.py # FAO-56, GDD thermal time & spray safety
+│   │   ├── multi_source_satellite_service.py # Dual-source satellite evaluator
+│   │   ├── bhoonidhi_raster_service.py       # LISS-III GeoTIFF windowing & DN ratios
+│   │   ├── fcm_service.py                    # Firebase Cloud Messaging HTTP v1 client
+│   │   └── notification_scheduler.py         # In-process asyncio advisory scheduler
+│   ├── requirements.txt                  # Python package dependencies
+│   ├── .env.example                      # Environment variables template
+│   └── test_*.py                         # Comprehensive backend test suites (161 tests)
+│
+├── docs/                                 # Technical Architecture & Developer Guides
+│   ├── api/                              # REST API reference documentation
+│   ├── architecture/                     # System architecture & decision engine designs
+│   ├── evaluation/                       # December 2 evaluation & viva checklist
+│   ├── satellite-data/                   # Remote sensing methodology & Bhoonidhi setup guide
+│   ├── screenshots/                      # 8 verified application runtime screenshots
+│   ├── setup/                            # Step-by-step Android, Backend & Local dev guides
+│   └── testing/                          # Testing & validation documentation
+│
+├── project-context/                      # Authoritative Project Status & Issue Registers
+│   ├── CURRENT_PROJECT_STATUS.md         # Single authoritative source of truth (v2.5.0)
+│   └── KNOWN_ISSUES.md                   # Comprehensive scientific & runtime issue register
+│
+├── CONTRIBUTING.md                       # Contributor guide for first-time open-source devs
+└── README.md                             # Project landing page & quick start documentation
+```
+
+---
+
+## 6. System Architecture
 
 ```mermaid
 flowchart TD
@@ -164,64 +225,144 @@ The screenshots below illustrate genuine runtime execution captured from the app
 
 ---
 
-## 7. Quick Start & Setup Instructions
+## 7. Quick Start & Contributor Setup Guide
 
-### 7.1 Backend Setup (Windows PowerShell)
-1. **Start PostgreSQL 18:**
-   ```powershell
-   & "C:\Users\SCAD LAB\pgsql\bin\postgres.exe" -D "C:\Users\SCAD LAB\pgsql\data" -p 5432
-   ```
-2. **Start FastAPI Backend:**
-   ```powershell
-   cd backend
-   .\venv\Scripts\Activate.ps1
-   python -m uvicorn main:app --host 0.0.0.0 --port 8000
-   ```
-3. **Verify API Health:**
-   ```powershell
-   curl.exe http://localhost:8000/health
-   ```
+GeoPulse can be run locally in minutes. The backend supports **zero-configuration local SQLite** for fast setup, as well as **PostgreSQL 18** for full production capability.
 
-### 7.2 Android Application Build & Run
-1. Set `JAVA_HOME` to JDK 17 (or Android Studio JBR):
-   ```powershell
-   $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-   ```
-2. Build and run unit tests:
-   ```powershell
-   .\gradlew.bat testDebugUnitTest
-   ```
-3. Connect physical phone via USB and enable port forwarding:
-   ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" reverse tcp:8000 tcp:8000
-   ```
-4. Install debug APK:
-   ```powershell
-   .\gradlew.bat installDebug
-   ```
+### 7.1 Prerequisites
 
-Detailed installation guides are available in:
-- [Android Setup Guide](docs/setup/ANDROID_SETUP.md)
-- [Backend Setup Guide](docs/setup/BACKEND_SETUP.md)
-- [Environment Configuration Guide](docs/setup/ENVIRONMENT_CONFIGURATION.md)
-- [Local Development Workflow](docs/setup/LOCAL_DEVELOPMENT.md)
+Before getting started, ensure you have the following installed on your machine:
+
+| Component | Minimum Version | Recommended Tool / Notes |
+|---|---|---|
+| **Python** | 3.11+ | Python 3.11 with `pip` and `venv` |
+| **Java JDK** | JDK 17 | OpenJDK 17 or Android Studio bundled JetBrains Runtime (`jbr`) |
+| **Android Studio** | Ladybug (2024.2+) or Koala | With Android SDK Platform 35 & Command-line Tools |
+| **Database** | SQLite (built-in) or PostgreSQL 18+ | SQLite requires zero installation; PostgreSQL is recommended for GIS |
+| **Git** | 2.30+ | For version control and submitting pull requests |
 
 ---
 
-## 8. Comprehensive Documentation Directory
+### 7.2 Backend Setup (Python FastAPI)
+
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/252514034sclas/GeoPulse.git
+   cd GeoPulse/backend
+   ```
+
+2. **Create and activate a virtual environment:**
+   - **Windows (PowerShell):**
+     ```powershell
+     python -m venv venv
+     .\venv\Scripts\Activate.ps1
+     ```
+   - **Windows (Command Prompt):**
+     ```cmd
+     python -m venv venv
+     venv\Scripts\activate.bat
+     ```
+   - **macOS / Linux (Bash/Zsh):**
+     ```bash
+     python3 -m venv venv
+     source venv/bin/activate
+     ```
+
+3. **Install dependencies:**
+   ```bash
+   pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+
+4. **Configure your environment variables:**
+   Copy the example template to create your local `.env`:
+   - **Windows:** `copy .env.example .env`
+   - **macOS / Linux:** `cp .env.example .env`
+
+   > [!TIP]
+   > For quick local development without installing PostgreSQL, leave `DATABASE_URL=sqlite:///./geopulse.db` in `.env`. The database will be created automatically on startup!
+
+5. **Start the FastAPI backend server:**
+   ```bash
+   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+6. **Verify the server is running:**
+   Open your browser or run:
+   ```bash
+   curl http://localhost:8000/health
+   ```
+   - Interactive OpenAPI Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
+   - Alternative ReDoc documentation: [http://localhost:8000/redoc](http://localhost:8000/redoc)
+
+7. **Run backend automated tests:**
+   ```bash
+   python -m unittest test_bhoonidhi_integration.py test_production_delivery_closure.py test_weather_accuracy_audit.py
+   ```
+
+---
+
+### 7.3 Android Application Setup (Kotlin & Compose)
+
+1. **Open the project in Android Studio:**
+   - Launch Android Studio.
+   - Select **Open** and choose the root `GeoPulse/` folder.
+   - Wait for Gradle to finish syncing dependencies.
+
+2. **Verify Java 17 configuration:**
+   - In Android Studio, open **Settings / Preferences** (`Ctrl + Alt + S` or `Cmd + ,`).
+   - Navigate to **Build, Execution, Deployment -> Build Tools -> Gradle**.
+   - Verify that **Gradle JDK** is set to **JDK 17** (or bundled `jbr-17`).
+
+3. **Run Android unit tests:**
+   - **Windows:** `.\gradlew.bat testDebugUnitTest`
+   - **macOS / Linux:** `./gradlew testDebugUnitTest`
+
+4. **Launch on an Emulator or Device:**
+   - Select your target device (e.g. `Pixel 10 Pro` AVD or physical phone).
+   - Click **Run** (`Shift + F10`).
+
+5. **Connecting Android to your local backend:**
+   - **On Android Emulator:** The emulator automatically reaches your host PC backend at `http://10.0.2.2:8000`.
+   - **On Physical Phone via USB:** Enable USB debugging and forward port 8000:
+     ```bash
+     adb reverse tcp:8000 tcp:8000
+     ```
+     The app can then connect to `http://127.0.0.1:8000`.
+   - **On Physical Phone via Wi-Fi:** Open the GeoPulse app -> go to Settings -> set Host IP to your computer's LAN IP address (e.g. `http://192.168.1.50:8000/`).
+
+---
+
+## 8. Contributing to GeoPulse
+
+We welcome contributions from developers, researchers, technical writers, and precision agriculture enthusiasts around the world!
+
+Whether you are fixing a bug, adding a new test, improving documentation, or proposing an agricultural feature, we encourage your help.
+
+- Read our **[Contributing Guide](CONTRIBUTING.md)** for coding standards, pull request workflows, and local testing instructions.
+- Check out issues tagged **`good first issue`** to get started with beginner-friendly tasks.
+- If you find a bug or documentation gap, please open an issue describing the problem and expected behavior.
+
+---
+
+## 9. Comprehensive Documentation Directory
 
 - [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) — Technical component breakdown and sequence diagrams.
 - [API Reference](docs/api/API_REFERENCE.md) — Documentation of all 61 endpoints, request/response schemas, and auth.
 - [ISRO Bhoonidhi Setup Guide](docs/satellite-data/BHOONIDHI_SETUP_GUIDE.md) — Official NRSC Bhoonidhi setup, STAC search, GeoTIFF processing, and EOS-04 SAR.
 - [Satellite Data Methodology](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md) — Remote sensing, NDVI/NDMI equations, and honest provenance disclosures.
-- [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — Automated testing documentation (28 Android unit tests, 15 backend tests rerun during audit, 40 previously reported historical tests).
+- [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — Automated testing documentation (189 total automated tests: 161 backend tests, 28 Android unit tests).
 - [December 2 Evaluation Guide](docs/evaluation/DECEMBER_2_EVALUATION_GUIDE.md) — Viva questions, pre-flight checklist, and demo walkthrough.
 - [Authoritative Project Status](project-context/CURRENT_PROJECT_STATUS.md) — Current releases, verified features, and known issues.
 - [Known Issues & Limitations](project-context/KNOWN_ISSUES.md) — Complete scientific, runtime, and notification limitation register.
+- [Android Setup Guide](docs/setup/ANDROID_SETUP.md) — In-depth Android development and debugging setup.
+- [Backend Setup Guide](docs/setup/BACKEND_SETUP.md) — Full PostgreSQL and FastAPI backend installation instructions.
+- [Environment Configuration Guide](docs/setup/ENVIRONMENT_CONFIGURATION.md) — Detailed explanation of all environment variables.
+- [Local Development Workflow](docs/setup/LOCAL_DEVELOPMENT.md) — Step-by-step local testing and multi-user evaluation guide.
 
 ---
 
-## 9. Release Baseline & Artifact Integrity
+## 10. Release Baseline & Artifact Integrity
 
 All release baselines are strictly preserved and cryptographically verified:
 - **Frozen Release Tag:** `v1.0.0-rc1` dereferences to commit `2083d56afe126cc6d5182013f7c388b1cd5599ac`.
@@ -233,7 +374,7 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ---
 
-## 10. Security & Privacy
+## 11. Security & Privacy
 
 1. **Zero Secret Leakage:** No private keys, production certificates, or cloud passwords are committed in VCS.
 2. **Environment Variables:** Credentials are loaded via environment variables (`DATABASE_URL`, `SECRET_KEY`, `FIREBASE_CREDENTIALS_JSON`).
@@ -243,6 +384,6 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ---
 
-## 11. License
+## 12. License
 
 No license file is currently included. No reuse or redistribution license has been specified.

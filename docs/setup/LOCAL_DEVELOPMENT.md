@@ -1,7 +1,8 @@
-# GeoPulse — Local Development Workflow Guide
+# GeoPulse — Local Development & Multi-User Evaluation Guide
 
-**Audience:** Developers, Evaluators, and Demonstrators  
-**Scope:** Running the full GeoPulse platform end-to-end on a local machine.
+**Audience:** Developers, Contributors, Evaluators, and Demonstrators  
+**Scope:** Running the full GeoPulse platform end-to-end on any local development machine.  
+**Supported OS:** Windows, macOS, Linux  
 
 ---
 
@@ -11,56 +12,103 @@ To run the complete platform for local evaluation:
 
 ```mermaid
 flowchart LR
-    A["Step 1: Start PostgreSQL 18"] --> B["Step 2: Start FastAPI Backend"]
-    B --> C["Step 3: Setup Port Forwarding"]
-    C --> D["Step 4: Launch Android App"]
+    A["Step 1: Start Backend (FastAPI)"] --> B["Step 2: Bridge Network (ADB / LAN)"]
+    B --> C["Step 3: Launch Android App"]
+    C --> D["Step 4: Sign in with Demo Farmer"]
 ```
-
-### Step 1: Start PostgreSQL 18
-```powershell
-& "C:\Users\SCAD LAB\pgsql\bin\postgres.exe" -D "C:\Users\SCAD LAB\pgsql\data" -p 5432
-```
-
-### Step 2: Start FastAPI Backend Server
-```powershell
-cd "C:\Users\SCAD LAB\AndroidStudioProjects\GeoPulse\backend"
-.\venv\Scripts\Activate.ps1
-python -m uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-### Step 3: Configure Mobile Bridge
-If testing on a physical phone over USB:
-```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" reverse tcp:8000 tcp:8000
-```
-
-### Step 4: Launch the Android App
-Open Android Studio, select the target device (`emulator-5554` or physical phone), and press **Run** (`Shift + F10`).
 
 ---
 
-## 2. Test Farmer Accounts for Demonstration
+## 2. Step 1: Launch the Backend
 
-The local development PostgreSQL database includes pre-configured demo farmers:
+### Fast-Track Mode (SQLite — Zero Setup Required)
+If you don't have PostgreSQL installed, GeoPulse runs with local SQLite out-of-the-box.
 
-| Farmer Name | Email | Password | Farm Name / Parcel |
+1. Navigate to the `backend/` directory:
+   ```bash
+   cd GeoPulse/backend
+   ```
+2. Activate your virtual environment:
+   - **Windows PowerShell:** `.\venv\Scripts\Activate.ps1`
+   - **macOS / Linux:** `source venv/bin/activate`
+3. Ensure `.env` exists (copy `.env.example .env` if needed).
+4. Start the server:
+   ```bash
+   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+### Production Mode (PostgreSQL 18 + PostGIS)
+If using PostgreSQL 18:
+1. Ensure the PostgreSQL service is running:
+   - **Windows:** Start the PostgreSQL service from Services or run `postgres.exe -D <data_dir>`.
+   - **macOS:** `brew services start postgresql@18`
+   - **Linux:** `sudo systemctl start postgresql`
+2. Update `DATABASE_URL` in `backend/.env` with your PostgreSQL credentials:
+   ```env
+   DATABASE_URL=postgresql://geopulse_admin:your_password@localhost:5432/geopulse_db
+   ```
+3. Run Alembic migrations:
+   ```bash
+   alembic upgrade head
+   ```
+4. Start the server:
+   ```bash
+   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+---
+
+## 3. Step 2: Configure Mobile-to-Backend Network Bridge
+
+The Android app must reach your backend server at port `8000`:
+
+| Setup Target | Network Bridge Command | Configured URL in App |
+|---|---|---|
+| **Android Emulator** | Built-in routing via `10.0.2.2` | `http://10.0.2.2:8000/` (automatic) |
+| **Physical Phone via USB** | `adb reverse tcp:8000 tcp:8000` | `http://127.0.0.1:8000/` |
+| **Physical Phone via Wi-Fi** | Ensure both devices share Wi-Fi network | `http://<YOUR_LAN_IP>:8000/` |
+
+---
+
+## 4. Step 3: Launch Android Application
+
+1. Open `GeoPulse/` in Android Studio.
+2. Select your device (emulator or USB-connected physical phone).
+3. Click **Run** (`Shift + F10`) or run from terminal:
+   - **Windows:** `.\gradlew.bat installDebug`
+   - **macOS / Linux:** `./gradlew installDebug`
+
+---
+
+## 5. Step 4: Test Farmer Accounts for Demonstration
+
+The local development database includes pre-configured demo farmers with real agricultural parcel coordinates in Tamil Nadu:
+
+| Farmer Name | Email | Password | Farm Name / Crop / Location |
 |---|---|---|---|
-| **Murugan Palanisamy** | `farmer_97aa1a0a@geopulse.com` | `SecurePass123!` | Cauvery Delta Agri (Basmati Paddy, 143.3ac) |
-| **Farmer Alpha** | `farmer_alpha_583b60bd@geopulse.com` | `SecurePass123!` | Thanjavur Parcel (Paddy, 150.1ac) |
-| **Farmer Beta** | `farmer_beta_fc33942c@geopulse.com` | `SecurePass123!` | Tiruppur Parcel (Bt Cotton, 149.9ac) |
+| **Murugan Palanisamy** | `farmer_97aa1a0a@geopulse.com` | `SecurePass123!` | Cauvery Delta Agri (Basmati Paddy, 143.3ac) · Thiruverkadu |
+| **Farmer Alpha** | `farmer_alpha_583b60bd@geopulse.com` | `SecurePass123!` | Thanjavur Parcel (Paddy, 150.1ac) · Thanjavur |
+| **Farmer Beta** | `farmer_beta_fc33942c@geopulse.com` | `SecurePass123!` | Tiruppur Parcel (Bt Cotton, 149.9ac) · Coimbatore |
+
+> [!TIP]
+> You can also create a new farmer account at any time using the in-app **Register** screen.
 
 ---
 
-## 3. Verifying Health Endpoints
+## 6. Verifying Health & Feature Endpoints
 
-Confirm system health in your browser or PowerShell:
-```powershell
-# API Health
-curl.exe http://localhost:8000/health
+Test that the system is fully operational using `curl` or any browser:
 
-# Notification Scheduler Status
-curl.exe http://localhost:8000/api/v1/notifications/scheduler/status
+```bash
+# 1. General API Health & Uptime
+curl http://localhost:8000/health
 
-# FCM Credentials Status
-curl.exe http://localhost:8000/api/v1/notifications/fcm/status
+# 2. ISRO Bhoonidhi Satellite Provider & EOS-04 SAR Status
+curl "http://localhost:8000/api/v1/adapters/isro?lat=13.0610&lon=80.2020"
+
+# 3. Notification Advisory Scheduler Telemetry
+curl http://localhost:8000/api/v1/notifications/scheduler/status
+
+# 4. Open-Meteo Weather Integration Status
+curl http://localhost:8000/api/v1/weather/status
 ```
