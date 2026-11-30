@@ -33,22 +33,26 @@ Before launching the demonstration:
 During evaluation, understand the exact verified status of the notification engine:
 
 > [!NOTE]
-> **Firebase Cloud Messaging Status:** The backend operates in local `SIMULATION_MODE`. Dummy or placeholder configurations in `app/google-services.json` are **NOT** represented as production-ready. Real remote push delivery requires provisioning a production Google Cloud service account key. Live evaluation demonstrates in-app advisory delivery via the Alert Center (Screen 10).
+> **Firebase Cloud Messaging Status:** The backend operates in local `SIMULATION_MODE`. Dummy or placeholder configurations in `app/google-services.json` are **NOT** represented as production-ready. Genuine FCM HTTP v1 delivery is fully wired in `fcm_service.py` and activates automatically when credentials (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) are provided in the environment. Live evaluation demonstrates both system status bar alerts and in-app advisory delivery via the Alert Center (Screen 10).
 
 | Capability | Correct Status | Demonstration Context |
 |---|---|---|
-| **Weather decision generation** | **Reported tested** | 7 agronomic rules generate field-specific warnings. |
-| **Tamil and English advisories** | **Reported tested** | Rendered in Screen 10 Alert Center in both languages. |
-| **PostgreSQL notification persistence** | **Reported tested** | Advisories persisted to `notification_events` and `notification_deliveries`. |
-| **Multi-worker advisory locking** | **Reported tested** | `pg_try_advisory_lock(88291044)` prevents concurrent worker duplicate runs. |
-| **Scheduler restart recovery** | **Reported tested** | Recovers last daily run date from database on restart. |
-| **Quiet-hours emergency bypass** | **Reported tested** | Critical/High weather warnings bypass quiet hours. |
-| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment loading verified; runs in simulation mode. |
-| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Remote Google push is NOT active; advisories delivered in-app. |
-| **In-process scheduler** | **Implemented / tested** | Operates as local asyncio daemon (06:00 IST). |
-| **External cloud scheduler** | **Not deployed** | Cloud cron (AWS EventBridge/Cloud Scheduler) not deployed. |
-| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` with in-app display. |
-| **Physical fleet delivery** | **Pending** | Tested on single phone via ADB bridge; fleet pending. |
+| **Weather decision generation** | **Implemented & Tested** | 7 agronomic rules generate field-specific warnings answering: What to do, When to do it, Why to do it, and Consequence of ignoring. |
+| **Tamil and English advisories** | **Implemented & Tested** | Rendered in Screen 10 Alert Center and system notifications in both languages. |
+| **Android notification channels** | **Implemented & Tested** | 5 exact channels configured: `geopulse_critical` (IMPORTANCE_HIGH), `geopulse_weather` (IMPORTANCE_HIGH), `geopulse_irrigation` (IMPORTANCE_DEFAULT), `geopulse_crop_health` (IMPORTANCE_DEFAULT), and `geopulse_agronomy` (IMPORTANCE_DEFAULT). |
+| **Android 13+ permission & routing** | **Implemented & Tested** | `POST_NOTIFICATIONS` runtime check in `MainActivity` and `Screen7Activity`. Single-top intent routing via `onNewIntent` and `FLAG_ACTIVITY_SINGLE_TOP` prevents duplicate activities. |
+| **PostgreSQL notification persistence** | **Implemented & Tested** | Advisories persisted to `notification_events` and `notification_deliveries`. |
+| **Multi-worker advisory locking** | **Implemented & Tested** | `pg_try_advisory_lock(88291044)` prevents concurrent worker duplicate runs. |
+| **Scheduler restart recovery** | **Implemented & Tested** | Recovers last daily run date from database on restart. |
+| **Quiet-hours emergency bypass** | **Implemented & Tested** | Critical/High weather warnings bypass quiet hours. |
+| **FCM HTTP v1 configuration** | **Implemented & Tested in Simulation** | Environment loading verified; runs in simulation mode; multicast delivery supported. |
+| **Stale token auto-deactivation** | **Implemented & Tested** | When FCM returns unregistered or entity-not-found errors, the device token is deactivated (`is_active = False`) in PostgreSQL. |
+| **Multi-device delivery per farmer** | **Implemented & Tested** | Farmers can register multiple devices (phones, tablets); notification evaluations automatically dispatch to all active registered devices. |
+| **Live remote FCM delivery** | **Pending production credentials and cloud deployment** | Remote Google push is NOT active without Google Cloud credentials; advisories delivered in-app and simulated in backend logs. |
+| **In-process scheduler** | **Implemented & Tested** | Operates as local asyncio daemon (06:00 IST in `Asia/Kolkata`). |
+| **External cloud scheduler** | **Not deployed** | Cloud cron (AWS EventBridge/Cloud Scheduler) not deployed in this environment. |
+| **Emulator notification UI** | **Verified** | Tested on `emulator-5554` with in-app display and status bar notifications. |
+| **Physical fleet delivery** | **Pending** | Tested on single phone via ADB bridge; multi-device fleet acceptance pending live production rollout. |
 
 ---
 

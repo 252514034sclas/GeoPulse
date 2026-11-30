@@ -1,0 +1,326 @@
+import unittest
+from unittest.mock import MagicMock, patch
+import os
+import sys
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from database import SessionLocal
+import models
+from services.fcm_service import (
+    send_fcm_notification,
+    send_multicast_fcm_notification,
+    get_fcm_configuration_status,
+    is_simulation_mode,
+    initialize_firebase
+)
+from services.agricultural_decision_engine import (
+    AgriculturalDecisionEngine,
+    IST_TIMEZONE,
+    to_ist
+)
+from services.notification_scheduler import (
+    evaluate_user_fields,
+    is_in_quiet_hours
+)
+
+
+class TestFCMRealIntegration(unittest.TestCase):
+    """
+    Verification suite for Phase 1 & 2 requirements:
+    - 5 Notification channels (geopulse_critical, geopulse_weather, geopulse_irrigation, geopulse_crop_health, geopulse_agronomy)
+    - Multi-device & multicast push delivery
+    - Stale / unregistered token deactivation
+    - Quiet hours (22:00-06:00 IST) emergency bypass
+    - Dual English & Tamil coverage for all 7 rules
+    """
+
+    def setUp(self):
+        self.db = SessionLocal()
+
+    def tearDown(self):
+        self.db.close()
+
+    # -------------------------------------------------------------------------
+    # 1. Five Channel Verification & Priority Routing
+    # -------------------------------------------------------------------------
+    def test_01_channel_routing(self):
+        """Verify that priority CRITICAL and categories route to the exact 5 specified channels."""
+        # Critical priority -> geopulse_critical
+        res_crit = send_fcm_notification("test_tok_1", "Heatwave", "Extreme Heat", priority="CRITICAL", category="Weather")
+        self.assertEqual(res_crit["channel_id"], "geopulse_critical")
+
+        # Severe weather category -> geopulse_critical
+        res_severe = send_fcm_notification("test_tok_2", "Storm", "Severe Storm", priority="HIGH", category="SevereWeather")
+        self.assertEqual(res_severe["channel_id"], "geopulse_critical")
+
+        # Weather category -> geopulse_weather
+        res_weather = send_fcm_notification("test_tok_3", "Rain", "Rain Forecast", priority="HIGH", category="Weather")
+        self.assertEqual(res_weather["channel_id"], "geopulse_weather")
+
+        # Spraying category -> geopulse_weather
+        res_spray = send_fcm_notification("test_tok_4", "Spray", "Wind alert", priority="MEDIUM", category="Spraying")
+        self.assertEqual(res_spray["channel_id"], "geopulse_weather")
+
+        # Irrigation category -> geopulse_irrigation
+        res_irr = send_fcm_notification("test_tok_5", "Irrigation", "Water needed", priority="HIGH", category="Irrigation")
+        self.assertEqual(res_irr["channel_id"], "geopulse_irrigation")
+
+        # CropHealth category -> geopulse_crop_health
+        res_crop = send_fcm_notification("test_tok_6", "Vigor", "NDVI drop", priority="HIGH", category="CropHealth")
+        self.assertEqual(res_crop["channel_id"], "geopulse_crop_health")
+
+        # Agronomy / default category -> geopulse_agronomy
+        res_agro = send_fcm_notification("test_tok_7", "Stage", "Tillering stage", priority="MEDIUM", category="Agronomy")
+        self.assertEqual(res_agro["channel_id"], "geopulse_agronomy")
+
+    # -------------------------------------------------------------------------
+    # 2. Multicast FCM Delivery Support
+    # -------------------------------------------------------------------------
+    def test_02_multicast_fcm_delivery(self):
+        """Verify multicast push delivery across multiple tokens with simulation fallback."""
+        tokens = ["fcm_tok_pixel_1", "fcm_tok_galaxy_2", "fcm_tok_tablet_3"]
+        result = send_multicast_fcm_notification(
+            tokens=tokens,
+            title="Field Advisory",
+            body="Inspect parcel",
+            data={"field_id": "101"},
+            priority="HIGH",
+            category="CropHealth"
+        )
+        self.assertIn(result["status"], ["simulated", "sent"])
+        self.assertEqual(result["total_tokens"], 3)
+        self.assertEqual(result["success_count"], 3)
+        self.assertEqual(result["failure_count"], 0)
+        self.assertEqual(result["channel_id"], "geopulse_crop_health")
+        self.assertEqual(len(result["responses"]), 3)
+
+    def test_03_multicast_empty_tokens(self):
+        """Verify multicast safely handles empty token list."""
+        result = send_multicast_fcm_notification(
+            tokens=[],
+            title="Empty Test",
+            body="Test body"
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["total_tokens"], 0)
+
+    # -------------------------------------------------------------------------
+    # 3. Multi-Device Registration & Multi-Device Delivery
+    # -------------------------------------------------------------------------
+    def test_04_multi_device_delivery_per_farmer(self):
+        """Verify that a farmer with multiple active registered devices receives notifications on all devices."""
+        user = self.db.query(models.UserModel).first()
+        self.assertIsNotNone(user, "User required in database for test")
+
+        ts = int(datetime.utcnow().timestamp())
+        tok1 = f"multi_tok_phone_{ts}"
+        tok2 = f"multi_tok_tablet_{ts}"
+
+        dev1 = models.DeviceTokenModel(
+            user_id=user.id,
+            fcm_token=tok1,
+            device_type="android",
+            device_name="Farmer Phone",
+            is_active=True
+        )
+        dev2 = models.DeviceTokenModel(
+            user_id=user.id,
+            fcm_token=tok2,
+            device_type="android",
+            device_name="Farmer Tablet",
+            is_active=True
+        )
+        self.db.add_all([dev1, dev2])
+        self.db.commit()
+
+        field = self.db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).first()
+        if not field:
+            field = models.FieldModel(
+                user_id=user.id,
+                name="Test Multi-Device Field",
+                crop_type="Paddy (Rice)",
+                area_acres=2.5,
+                soil_type="Clay Loam",
+                latitude=10.78,
+                longitude=79.13,
+                sowing_date=(datetime.utcnow() - timedelta(days=20)).strftime("%Y-%m-%d")
+            )
+            self.db.add(field)
+            self.db.commit()
+            self.db.refresh(field)
+
+        # Mock evaluate_field to ensure a fresh, non-deduplicated alert is generated
+        with patch("services.notification_scheduler.AgriculturalDecisionEngine.evaluate_field") as mock_eval:
+            mock_eval.return_value = [{
+                "category": "Weather",
+                "priority": "HIGH",
+                "deduplication_key": f"test_multi_dev_dedup_{ts}",
+                "title_en": "Multi-Device Alert",
+                "title_ta": "பல சாதன எச்சரிக்கை",
+                "message_en": "Alert dispatched to all active devices",
+                "message_ta": "அனைத்து சாதனங்களுக்கும் எச்சரிக்கை அனுப்பப்பட்டது",
+                "action_needed": "Verify Multi-device sync",
+                "recommended_datetime": "Immediate",
+                "reason": "Test multi-device dispatch",
+                "source": "GeoPulse Test Suite",
+                "confidence": "High (99%)",
+                "expires_at": datetime.utcnow() + timedelta(hours=2)
+            }]
+            res = evaluate_user_fields(user.id, self.db, target_field_id=field.id, bypass_quiet_hours=True)
+
+        self.assertGreaterEqual(res["notifications_generated_count"], 1)
+
+        deliveries = self.db.query(models.NotificationDeliveryModel).filter(
+            models.NotificationDeliveryModel.device_id.in_([dev1.id, dev2.id])
+        ).all()
+        self.assertGreaterEqual(len(deliveries), 2, "Deliveries must be recorded for both active devices")
+
+        # Cleanup test devices
+        self.db.delete(dev1)
+        self.db.delete(dev2)
+        self.db.commit()
+
+    # -------------------------------------------------------------------------
+    # 4. Stale / Unregistered Token Deactivation
+    # -------------------------------------------------------------------------
+    def test_05_stale_token_deactivation(self):
+        """Verify that when an FCM delivery returns status 'unregistered', the device token is deactivated."""
+        user = self.db.query(models.UserModel).first()
+        ts = int(datetime.utcnow().timestamp())
+        stale_tok = f"stale_fcm_tok_{ts}"
+
+        stale_dev = models.DeviceTokenModel(
+            user_id=user.id,
+            fcm_token=stale_tok,
+            device_type="android",
+            device_name="Old Decommissioned Phone",
+            is_active=True
+        )
+        self.db.add(stale_dev)
+        self.db.commit()
+        self.db.refresh(stale_dev)
+
+        field = self.db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).first()
+
+        # Simulate push service returning unregistered on candidate alert
+        with patch("services.notification_scheduler.AgriculturalDecisionEngine.evaluate_field") as mock_engine, \
+             patch("services.notification_scheduler.send_fcm_notification") as mock_send:
+            mock_engine.return_value = [{
+                "category": "Weather",
+                "priority": "HIGH",
+                "deduplication_key": f"test_stale_dedup_{ts}",
+                "title_en": "Stale Token Test",
+                "title_ta": "செயலற்ற டோக்கன் சோதனை",
+                "message_en": "Testing token deactivation",
+                "message_ta": "டோக்கன் நீக்க சோதனை",
+                "action_needed": "Deactivate Stale Device",
+                "recommended_datetime": "Today",
+                "reason": "Test deactivation logic",
+                "source": "GeoPulse Test Suite",
+                "confidence": "High (99%)",
+                "expires_at": datetime.utcnow() + timedelta(hours=2)
+            }]
+            mock_send.return_value = {
+                "status": "unregistered",
+                "message_id": None,
+                "error": "Token unregistered or app uninstalled"
+            }
+
+            evaluate_user_fields(user.id, self.db, target_field_id=field.id, bypass_quiet_hours=True)
+
+        self.db.refresh(stale_dev)
+        self.assertFalse(stale_dev.is_active, "Device token must be deactivated when FCM returns 'unregistered'")
+
+        # Cleanup
+        self.db.delete(stale_dev)
+        self.db.commit()
+
+    # -------------------------------------------------------------------------
+    # 5. Truthful FCM Status Endpoint Reporting
+    # -------------------------------------------------------------------------
+    def test_06_fcm_status_truthful_telemetry(self):
+        """Verify FCM configuration status truthfully reports simulation mode vs live credentials."""
+        status = get_fcm_configuration_status()
+        self.assertIn("firebase_admin_sdk_installed", status)
+        self.assertIn("is_simulation_mode", status)
+        self.assertIn("credentials_configured", status)
+        self.assertIn("supported_env_vars", status)
+        self.assertIn("http_v1_endpoint", status)
+        # When credentials are not configured in test environment
+        self.assertTrue(status["is_simulation_mode"])
+        self.assertFalse(status["credentials_configured"])
+
+    # -------------------------------------------------------------------------
+    # 6. Bilingual Coverage (English & Tamil) for All 7 Rules
+    # -------------------------------------------------------------------------
+    def test_07_all_seven_rules_bilingual_coverage(self):
+        """Verify all 7 decision rules produce valid English and Tamil content, answering the 4 farmer questions."""
+        now_dt = to_ist(datetime(2026, 11, 27, 8, 30, tzinfo=IST_TIMEZONE))
+
+        class MockField:
+            id = 999
+            name = "Kaveri Delta Parcel"
+            crop_type = "Paddy (Rice)"
+            soil_type = "Clay Loam"
+            area_acres = 2.0
+            sowing_date = (now_dt - timedelta(days=22)).strftime("%Y-%m-%d")
+
+        # Weather scenario: rain forecast + heatwave to trigger rules 2 & 6
+        mock_weather = {
+            "status": "LIVE_SUCCESS",
+            "temperature_c": 39.0,
+            "humidity_percent": 70.0,
+            "wind_speed_kmh": 36.0,
+            "wind_gusts_kmh": 46.0,
+            "precipitation_mm": 12.0,
+            "rain_next_24h_mm": 45.0,
+            "weather_code": 95,
+            "timestamp": now_dt.isoformat()
+        }
+
+        mock_soil = MagicMock()
+        mock_soil.moisture_percentage = 40.0
+        mock_soil.recorded_date = now_dt.strftime("%Y-%m-%d")
+
+        mock_satellite = MagicMock()
+        mock_satellite.ndvi_value = 0.38
+        mock_satellite.health_status = "Stressed"
+        mock_satellite.recorded_date = now_dt.strftime("%Y-%m-%d")
+
+        alerts = AgriculturalDecisionEngine.evaluate_field(
+            field=MockField(),
+            weather=mock_weather,
+            soil_moisture=mock_soil,
+            satellite_record=mock_satellite,
+            current_time=now_dt
+        )
+
+        self.assertGreaterEqual(len(alerts), 4, "Must generate multiple agronomic alerts across categories")
+
+        for alert in alerts:
+            # 1. Bilingual titles
+            self.assertTrue(alert["title_en"] and len(alert["title_en"]) > 5)
+            self.assertTrue(alert["title_ta"] and len(alert["title_ta"]) > 5)
+
+            # 2. Bilingual messages
+            self.assertTrue(alert["message_en"] and len(alert["message_en"]) > 10)
+            self.assertTrue(alert["message_ta"] and len(alert["message_ta"]) > 10)
+
+            # 3. What to do (action_needed)
+            self.assertTrue(alert["action_needed"] and len(alert["action_needed"]) > 0)
+
+            # 4. When to do it (recommended_datetime)
+            self.assertTrue(alert["recommended_datetime"] and len(alert["recommended_datetime"]) > 0)
+
+            # 5. Why to do it & Risk of ignoring (reason)
+            self.assertTrue(alert["reason"] and len(alert["reason"]) > 10)
+
+            # 6. Scientific source & confidence
+            self.assertTrue(alert["source"])
+            self.assertTrue(alert["confidence"])
+
+
+if __name__ == "__main__":
+    unittest.main()

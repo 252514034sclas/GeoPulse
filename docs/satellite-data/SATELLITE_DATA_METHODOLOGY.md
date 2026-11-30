@@ -82,16 +82,31 @@ $$\text{NDMI} = \frac{\rho_{\text{NIR}} - \rho_{\text{SWIR}}}{\rho_{\text{NIR}} 
 
 ---
 
-## 4. Truthful Disclosure of Current Code Provenance & Limitations
+## 4. Truthful Disclosure of Current Code Provenance & Repaired Implementation
 
 In compliance with technical accuracy and scientific integrity standards, the following implementation behaviors are explicitly documented:
 
 1. **Scene Metadata Authenticity:**
    - Real STAC scene metadata (scene ID, acquisition timestamp, tile footprint `T44PMV`, cloud coverage) are fetched live from Planetary Computer STAC API.
-2. **Current Spectral Index Implementation:**
-   - When Planetary Computer returns scene metadata, raw multiband pixel raster files are not downloaded in real time due to heavy network transfer (>500MB per granule). The STAC response sets `"crop_health_index": None`.
-   - The secondary fallback in `copernicus_adapter.py` loads verified raster statistics from [backend/real_raster_results.json](file:///c:/Users/SCAD%20LAB/AndroidStudioProjects/GeoPulse/backend/real_raster_results.json). This file contains real Sentinel-2C Level-2A data, but is statically tied to **Field 1 (`North Sector Alpha`)**.
-3. **ISRO LISS-III Constant Reflectance:**
-   - In `isro_bhoonidhi_adapter.py` lines 287–293, optical reflectance values use calibrated constants (`b3_red = 0.054`, `b4_nir = 0.584`), returning NDVI `0.830` for all ISRO queries.
-4. **Radar SAR Soil Moisture Limitation:**
-   - Direct radar backscatter does not measure root-zone soil moisture directly. EOS-04 SAR is marked `"status": "NOT_IMPLEMENTED"`. Actual soil moisture recommendations rely on FAO-56 hydrological water balance modeling.
+   - Scene metadata is classified as `METADATA_ONLY` with null vegetation indices when raster bands have not been downloaded; GeoPulse never claims a metadata catalog entry is a pixel measurement.
+
+2. **Repaired Field-Isolated Raster Processing:**
+   - Previously, prototypes fell back to Field 1's static file across all fields. This has been **repaired**:
+   - Cache payload validation enforces strict `field_id` matching and observation age limits ($\le 60$ days).
+   - Any cache entry belonging to another field is strictly rejected, preventing cross-field data leaks.
+   - Verified raster results for the Thiruverkadu test field (`5,901` clear 10m pixels) are documented with ESA Baseline 05.13 BOA_ADD_OFFSET (-1000 DN) corrections.
+
+3. **Repaired ISRO LISS-III Processing:**
+   - The previously flagged hardcoded reflectance constants (`0.054`, `0.584`, `0.830`) have been **completely removed**.
+   - For `Online=N` catalogue products, the adapter returns `ORDER_REQUIRED` along with the official NRSC Bhoonidhi Browse & Order portal URL; nothing is fabricated.
+   - For `Online=Y` products, the adapter downloads the official ZIP archive and computes field-clipped NDVI/NDMI from actual 10-bit DN bands.
+
+4. **Honest Radar SAR Limitations (EOS-04):**
+   - Direct C-band SAR backscatter (5.405 GHz) does not measure root-zone soil moisture directly without empirical soil-moisture inversion models.
+   - EOS-04 SAR is marked `"status": "NOT_IMPLEMENTED"` with explicit physical limitations.
+   - GeoPulse never converts uncalibrated radar backscatter into fabricated soil-moisture percentages. Actual root-zone soil moisture guidance relies on continuous FAO-56 hydrological water balance modeling.
+
+5. **Continuous FAO-56 Hydrological Fallback:**
+   - When satellite observations are cloud-occluded (>30%) or unavailable, the system transitions to continuous FAO-56 soil water balance modeling ($D_{r,t} = D_{r,t-1} + ET_c - P_{eff} - I$).
+   - Predictions are explicitly tagged as `ESTIMATED`, ensuring complete transparency to farmers and evaluators.
+

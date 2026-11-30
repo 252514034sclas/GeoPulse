@@ -1,3 +1,4 @@
+import os
 import time
 import threading
 from typing import Dict, List
@@ -11,15 +12,32 @@ class InMemoryRateLimiter:
     def __init__(self):
         self._lock = threading.Lock()
         self._requests: Dict[str, List[float]] = {}
+        self._trusted_proxies = self._load_trusted_proxies()
+
+    @staticmethod
+    def _load_trusted_proxies() -> set:
+        raw = os.getenv("TRUSTED_PROXIES", "")
+        return {item.strip() for item in raw.split(",") if item.strip()}
 
     def get_client_ip(self, request: Request) -> str:
-        """Extracts client IP considering standard reverse-proxy headers."""
+        """
+        Extract the client IP.
+
+        X-Forwarded-For / X-Real-IP are only honoured when the direct peer is a
+        configured trusted proxy (TRUSTED_PROXIES, comma-separated). Otherwise
+        an untrusted client could spoof its address and bypass the limiter.
+        """
+        direct = request.client.host if request.client and request.client.host else "127.0.0.1"
+        if direct not in self._trusted_proxies:
+            return direct
+
         forwarded_for = request.headers.get("X-Forwarded-For")
         if forwarded_for:
             return forwarded_for.split(",")[0].strip()
-        if request.client and request.client.host:
-            return request.client.host
-        return "127.0.0.1"
+        real_ip = request.headers.get("X-Real-IP")
+        if real_ip:
+            return real_ip.strip()
+        return direct
 
     def check_rate_limit(
         self,

@@ -2,9 +2,11 @@ from fastapi import FastAPI, Depends, HTTPException, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
+import hmac
+import json
 import os
-from typing import List, Optional
-from shapely.geometry import Point
+from typing import Any, Dict, List, Optional
+from shapely.geometry import Point, mapping
 from shapely import wkt
 
 import models
@@ -16,8 +18,11 @@ from services.auth_service import (
     password_needs_rehash,
     create_access_token,
     get_current_user_optional,
-    get_current_user_strict
+    get_current_user_strict,
+    validate_secret_configuration,
+    decode_access_token,
 )
+from services.email_service import is_smtp_configured, send_password_reset_email
 from services.rate_limiter import rate_limiter
 from services.satellite_engine import interpret_ndvi, interpret_ndwi
 from services.weather_engine import evaluate_spray_safety
@@ -27,10 +32,15 @@ from services.irrigation_engine import IrrigationEngine
 from services.seed_sowing_engine import SeedSowingEngine
 from adapters.open_meteo_adapter import OpenMeteoAdapter
 from adapters.copernicus_adapter import CopernicusSentinelAdapter
-from adapters.isro_bhoonidhi_adapter import IsroBhoonidhiAdapter
+from adapters.isro_bhoonidhi_adapter import (
+    IsroBhoonidhiAdapter,
+    BhoonidhiAPIError,
+    SUPPORTED_COLLECTIONS,
+)
 from adapters.nasa_power_adapter import NasaPowerAdapter
 from adapters.agmarknet_adapter import AgmarknetAdapter
 from services.multi_source_satellite_service import MultiSourceSatelliteService
+from services.bhoonidhi_raster_service import BhoonidhiRasterService
 from services.agri_knowledge_service import AgriculturalKnowledgeService
 from services.provider_registry import ProviderRegistry
 from services.provider_health_monitor import ProviderHealthMonitor
@@ -40,6 +50,11 @@ from services.notification_scheduler import (
     evaluate_all_active_users,
     get_or_create_user_preferences,
     notification_scheduler
+)
+from services.agricultural_prediction_engine import (
+    AgriculturalPredictionEngine,
+    DataClassification,
+    ConfidenceLevel,
 )
 
 # Create all database tables
@@ -69,8 +84,52 @@ app.add_middleware(
 )
 
 
+def require_admin_or_internal(request: Request) -> str:
+    """
+    Authorize internal/admin-only operational endpoints.
+
+    Accepts either X-Internal-Token (INTERNAL_API_TOKEN) or X-Admin-Token
+    (ADMIN_API_TOKEN). If neither environment secret is configured, the
+    endpoint is closed rather than silently public.
+    """
+    internal = os.getenv("INTERNAL_API_TOKEN", "").strip()
+    admin = os.getenv("ADMIN_API_TOKEN", "").strip()
+    provided_internal = request.headers.get("X-Internal-Token", "")
+    provided_admin = request.headers.get("X-Admin-Token", "")
+
+    if internal and provided_internal and hmac.compare_digest(provided_internal, internal):
+        return "internal"
+    if admin and provided_admin and hmac.compare_digest(provided_admin, admin):
+        return "admin"
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Admin/internal authorization required for this operational endpoint.",
+    )
+
+
+def field_boundary_wkt(field: models.FieldModel) -> str:
+    """Return the field's stored WKT polygon, or a small honest bbox fallback."""
+    if getattr(field, "boundary", None) and str(field.boundary).strip():
+        return str(field.boundary).strip()
+    lat = float(field.latitude or 0.0)
+    lon = float(field.longitude or 0.0)
+    d = 0.002
+    return (
+        f"POLYGON(({lon - d} {lat - d}, {lon + d} {lat - d}, "
+        f"{lon + d} {lat + d}, {lon - d} {lat + d}, {lon - d} {lat - d}))"
+    )
+
+
+def wkt_to_geojson(boundary: str) -> Dict[str, Any]:
+    geometry = wkt.loads(boundary)
+    return mapping(geometry)
+
+
 @app.on_event("startup")
 def startup_event():
+    # Fail safely if SECRET_KEY is missing or invalid before serving traffic.
+    validate_secret_configuration()
     # Verify and create database tables without seeding dummy data
     models.Base.metadata.create_all(bind=engine)
     # Start automated background notification scheduler
@@ -184,19 +243,59 @@ def forgot_password(payload: schemas.ForgotPasswordRequest, request: Request, db
     email = payload.email.strip().lower()
     user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
 
-    smtp_configured = bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_USER"))
-    if not smtp_configured:
+    if not is_smtp_configured():
         return {
             "status": "DELIVERY_UNAVAILABLE",
             "email_sent": False,
             "message": "Automated email recovery is currently not configured on this server. Please contact your system administrator or farm manager to reset your password."
         }
-    # Account non-disclosure protection: Always return uniform response even if email is unregistered
+
+    if user is None:
+        # Do not disclose account existence, and do not claim a delivery that
+        # did not happen.
+        return {
+            "status": "REQUEST_ACCEPTED",
+            "email_sent": False,
+            "message": "If an account with that email exists, recovery instructions will be sent."
+        }
+
+    reset_token = create_access_token(
+        {"sub": user.email, "scope": "password_reset"},
+        expires_delta_seconds=3600,
+    )
+    sent, delivery_error = send_password_reset_email(user.email, reset_token)
+    if not sent:
+        logger.error("Password reset email delivery failed for %s: %s", user.email, delivery_error)
+        return {
+            "status": "DELIVERY_FAILED",
+            "email_sent": False,
+            "message": "Password recovery email could not be delivered. Please contact your system administrator."
+        }
+
     return {
         "status": "SUCCESS",
         "email_sent": True,
         "message": "If your account is registered, recovery instructions have been dispatched to your email address."
     }
+
+
+@app.post("/api/v1/auth/reset-password")
+def reset_password(payload: schemas.ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    """Complete a password reset using the signed, short-lived email token."""
+    rate_limiter.check_rate_limit(request, "reset_password", max_requests=5, window_seconds=60)
+    claims = decode_access_token(payload.token)
+    if not claims or claims.get("scope") != "password_reset" or "sub" not in claims:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+    if len(payload.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long.")
+
+    user = db.query(models.UserModel).filter(models.UserModel.email == claims["sub"]).first()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+
+    user.hashed_password = hash_password(payload.new_password)
+    db.commit()
+    return {"status": "PASSWORD_RESET", "message": "Password updated. Sign in with the new password."}
 
 
 @app.get("/api/v1/auth/me", response_model=schemas.UserResponse)
@@ -501,12 +600,14 @@ def get_field_satellite_health(
             min_lon=field.longitude - delta,
             min_lat=field.latitude - delta,
             max_lon=field.longitude + delta,
-            max_lat=field.latitude + delta
+            max_lat=field.latitude + delta,
+            field_id=field_id,
         )
     except Exception as e:
         logger.error(f"Error querying Copernicus Sentinel scene for field {field_id}: {e}")
         scene = {
             "status": "UNAVAILABLE",
+            "data_type": "UNAVAILABLE",
             "crop_health_index": None,
             "crop_water_status_index": None,
             "provenance": f"Copernicus STAC error: {str(e)}"
@@ -515,32 +616,76 @@ def get_field_satellite_health(
     ndvi = scene.get("crop_health_index")
     ndwi = scene.get("crop_water_status_index")
     info = interpret_ndvi(ndvi)
-    acq_date = (scene.get("acquisition_time") or datetime.utcnow().strftime("%Y-%m-%d"))[:10]
+    acquisition_time = scene.get("acquisition_time")
+    acq_date = (acquisition_time or "")[:10]
+    provenance = scene.get("provenance") or scene.get("message")
+    data_type = scene.get("data_type") or (
+        "MEASURED_FROM_DOWNLOADED_PIXELS" if ndvi is not None else "UNAVAILABLE"
+    )
 
     record = db.query(models.SatelliteRecordModel).filter(
         models.SatelliteRecordModel.field_id == field_id
     ).order_by(models.SatelliteRecordModel.id.desc()).first()
 
+    if ndvi is None:
+        # Structured unavailable response: do not persist a fabricated date or
+        # a null index as though it were a measurement.
+        return schemas.SatelliteRecordSchema(
+            id=record.id if record else 0,
+            field_id=field_id,
+            recorded_date=acq_date,
+            ndvi_value=None,
+            ndwi_value=None,
+            chlorophyll_spad=None,
+            canopy_cover_pct=None,
+            health_status=info["status"],
+            layman_advice=info["advice"],
+            is_sample=False,
+            disclaimer=provenance or "No verified satellite observation available.",
+            provenance=provenance,
+            data_type=data_type,
+            cloud_mask_applied=scene.get("cloud_mask_applied"),
+            is_cached=bool(scene.get("is_cached")),
+            acquisition_time=acquisition_time,
+        )
+
     if not record:
         record = models.SatelliteRecordModel(field_id=field_id)
         db.add(record)
 
-    record.recorded_date = acq_date
+    record.recorded_date = acq_date or datetime.utcnow().strftime("%Y-%m-%d")
     record.ndvi_value = ndvi
     record.ndwi_value = ndwi
     record.chlorophyll_spad = info["chlorophyll_spad"]
     record.canopy_cover_pct = info["canopy_cover_pct"]
     record.health_status = info["status"]
-    if ndvi is not None:
-        record.layman_advice = f"{info['advice']} (Verified from {scene.get('satellite', 'Sentinel-2')} scene {scene.get('scene_id', '')})"
-    else:
-        record.layman_advice = info["advice"]
-    record.disclaimer = scene.get("provenance", "Copernicus Sentinel-2 MSI L2A STAC")
+    record.layman_advice = (
+        f"{info['advice']} (Verified from {scene.get('satellite', 'Sentinel-2')} "
+        f"scene {scene.get('scene_id', '')})"
+    )
+    record.disclaimer = provenance or "Copernicus Sentinel-2 MSI L2A STAC"
     record.is_sample = False
 
     db.commit()
     db.refresh(record)
-    return record
+    return schemas.SatelliteRecordSchema(
+        id=record.id,
+        field_id=record.field_id,
+        recorded_date=record.recorded_date,
+        ndvi_value=record.ndvi_value,
+        ndwi_value=record.ndwi_value,
+        chlorophyll_spad=record.chlorophyll_spad,
+        canopy_cover_pct=record.canopy_cover_pct,
+        health_status=record.health_status,
+        layman_advice=record.layman_advice,
+        is_sample=record.is_sample,
+        disclaimer=record.disclaimer,
+        provenance=provenance,
+        data_type=data_type,
+        cloud_mask_applied=scene.get("cloud_mask_applied"),
+        is_cached=bool(scene.get("is_cached")),
+        acquisition_time=acquisition_time,
+    )
 
 
 @app.get("/api/v1/satellite/moisture/{field_id}", response_model=schemas.SoilMoistureSchema)
@@ -617,22 +762,28 @@ def get_field_satellite_history(
         max_lon=field.longitude + delta,
         max_lat=field.latitude + delta,
         days_back=90,
-        limit=5
+        limit=5,
+        field_id=field_id,
     )
 
     history = [
         schemas.SatelliteRecordSchema(
-            id=s["id"],
+            id=s.get("id", 0),
             field_id=field_id,
-            recorded_date=s["recorded_date"],
-            ndvi_value=s["ndvi_value"],
-            ndwi_value=s["ndwi_value"],
-            chlorophyll_spad=s["chlorophyll_spad"],
-            canopy_cover_pct=s["canopy_cover_pct"],
-            health_status=s["health_status"],
-            layman_advice=s["layman_advice"],
+            recorded_date=s.get("recorded_date", ""),
+            ndvi_value=s.get("ndvi_value"),
+            ndwi_value=s.get("ndwi_value"),
+            chlorophyll_spad=s.get("chlorophyll_spad"),
+            canopy_cover_pct=s.get("canopy_cover_pct"),
+            health_status=s.get("health_status", "Metadata Only"),
+            layman_advice=s.get("layman_advice", "Scene metadata only; no index computed."),
             is_sample=False,
-            disclaimer=s["disclaimer"]
+            disclaimer=s.get("disclaimer", "Satellite observation"),
+            provenance=s.get("disclaimer"),
+            data_type=s.get("data_type", "METADATA_ONLY"),
+            cloud_mask_applied=None,
+            is_cached=bool(s.get("is_cached", False)),
+            acquisition_time=None,
         )
         for s in scenes
     ]
@@ -1273,6 +1424,7 @@ def get_multi_source_satellite_intelligence(
     max_lon = field.longitude + delta
     max_lat = field.latitude + delta
 
+    boundary = field_boundary_wkt(field)
     service = MultiSourceSatelliteService()
     return service.evaluate_field_observations(
         min_lon=min_lon,
@@ -1280,70 +1432,238 @@ def get_multi_source_satellite_intelligence(
         max_lon=max_lon,
         max_lat=max_lat,
         crop_type=field.crop_type,
-        priority_need=priority_need
+        priority_need=priority_need,
+        field_id=field_id,
+        field_boundary_wkt=boundary,
+        field_boundary_geojson=wkt_to_geojson(boundary),
     )
 
 
 @app.get("/api/v1/satellite/bhoonidhi/collections")
 def list_bhoonidhi_collections():
-    """
-    List authentic Indian Earth Observation satellite collections from ISRO Bhoonidhi:
-    Resourcesat-2A LISS-III (23.5m), Resourcesat-2A AWiFS (56m), EOS-04 C-band SAR (10m), EOS-06 OCM.
-    """
+    """Live ISRO / NRSC Bhoonidhi collection register (no hardcoded fallback)."""
     adapter = IsroBhoonidhiAdapter()
+    collections = adapter.get_collections()
     return {
-        "status": "SUCCESS",
-        "total_collections": len(adapter.get_collections()),
-        "collections": adapter.get_collections()
+        "status": "SUCCESS" if collections else "UNAVAILABLE",
+        "provider": "ISRO / NRSC Bhoonidhi",
+        "total_collections": len(collections),
+        "supported_collections": list(SUPPORTED_COLLECTIONS),
+        "collections": collections,
+        "message": None if collections else "Bhoonidhi catalogue is not reachable or credentials are not configured.",
     }
 
 
 @app.post("/api/v1/satellite/bhoonidhi/search")
 def search_bhoonidhi_products(
+    field_id: Optional[int] = Query(None, description="Registered field ID; uses its exact boundary"),
     min_lon: Optional[float] = Query(None, description="Bounding box west"),
     min_lat: Optional[float] = Query(None, description="Bounding box south"),
     max_lon: Optional[float] = Query(None, description="Bounding box east"),
     max_lat: Optional[float] = Query(None, description="Bounding box north"),
-    collection: Optional[str] = Query(None, description="RS2A_LISS3, RS2A_AWIFS, or EOS04_SAR"),
-    db: Session = Depends(get_db)
+    collection: Optional[str] = Query(None, description="Optional Bhoonidhi collection identifier"),
+    limit: int = Query(10, ge=1, le=50),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
 ):
     """
-    Geographic search for Indian satellite products covering farm coordinates via ISRO Bhoonidhi.
-    Dynamically infers bounding box from user's registered field if coordinates are omitted.
+    Search the live Bhoonidhi STAC catalogue over a registered field polygon.
+
+    Returns scene metadata only; NDVI/NDMI require the verified download and
+    processing endpoint below.
     """
-    if min_lon is None or min_lat is None or max_lon is None or max_lat is None:
-        first_field = db.query(models.FieldModel).first()
-        if first_field:
-            delta = 0.02
-            min_lon, min_lat = first_field.longitude - delta, first_field.latitude - delta
-            max_lon, max_lat = first_field.longitude + delta, first_field.latitude + delta
-        else:
-            min_lon, min_lat, max_lon, max_lat = 80.19, 13.05, 80.23, 13.08
+    target_field = None
+    if field_id is not None:
+        target_field = get_field_with_ownership(field_id, user, db)
+        boundary = field_boundary_wkt(target_field)
+        geometry = wkt_to_geojson(boundary)
+        minx, miny, maxx, maxy = wkt.loads(boundary).bounds
+        min_lon, min_lat, max_lon, max_lat = minx, miny, maxx, maxy
+    elif min_lon is None or min_lat is None or max_lon is None or max_lat is None:
+        first_field = db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).first()
+        if not first_field:
+            raise HTTPException(status_code=400, detail="Provide field_id or a bounding box; no field is registered for this user.")
+        boundary = field_boundary_wkt(first_field)
+        geometry = wkt_to_geojson(boundary)
+        minx, miny, maxx, maxy = wkt.loads(boundary).bounds
+        min_lon, min_lat, max_lon, max_lat = minx, miny, maxx, maxy
+    else:
+        geometry = None
 
     adapter = IsroBhoonidhiAdapter()
-    products = adapter.search_products(min_lon, min_lat, max_lon, max_lat, collection=collection)
+    if not adapter.is_configured:
+        return {
+            "status": "UNAVAILABLE",
+            "provider": "ISRO / NRSC Bhoonidhi",
+            "products_count": 0,
+            "products": [],
+            "message": "BHOONIDHI_USER_ID and BHOONIDHI_PASSWORD are not configured on the backend.",
+        }
+
+    try:
+        products = adapter.search_products(
+            min_lon=min_lon,
+            min_lat=min_lat,
+            max_lon=max_lon,
+            max_lat=max_lat,
+            collections=[collection] if collection else list(SUPPORTED_COLLECTIONS),
+            intersects=geometry,
+            limit=limit,
+        )
+    except Exception as exc:
+        logger.error("Bhoonidhi search failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Bhoonidhi search failed: {exc}")
+
     return {
         "status": "SUCCESS",
         "provider": "ISRO / NRSC Bhoonidhi",
+        "field_id": field_id,
         "products_count": len(products),
-        "products": products
+        "products": products,
+        "data_type": "METADATA_ONLY",
+        "message": (
+            "Scene metadata only. Use /api/v1/satellite/bhoonidhi/download with an Online=Y "
+            "product to obtain measured NDVI/NDMI; Online=N requires Browse & Order."
+        ),
     }
 
 
+@app.post("/api/v1/satellite/bhoonidhi/download")
+def download_and_process_bhoonidhi_product(
+    request: Request,
+    product_id: str = Query(..., description="Bhoonidhi product identifier"),
+    collection: str = Query(..., description="Bhoonidhi collection identifier"),
+    field_id: int = Query(..., description="Registered field ID used for polygon clipping"),
+    online: Optional[str] = Query(None, description="Online flag from search (Y/N)"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Download an Online=Y product, validate archive integrity, and compute
+    field-level NDVI/NDMI from the real LISS-III pixels.
+
+    Online=N products are never downloaded; the official Browse & Order path is
+    returned instead.
+    """
+    rate_limiter.check_rate_limit(request, "bhoonidhi_download", max_requests=3, window_seconds=300)
+    field = get_field_with_ownership(field_id, user, db)
+
+    if collection not in SUPPORTED_COLLECTIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported collection '{collection}'. Supported: {list(SUPPORTED_COLLECTIONS)}",
+        )
+
+    adapter = IsroBhoonidhiAdapter()
+    if not adapter.is_configured:
+        raise HTTPException(status_code=503, detail="Bhoonidhi credentials are not configured on the backend.")
+
+    if str(online or "").strip().upper() == "N":
+        return adapter.request_order(product_id, collection)
+
+    dest_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "bhoonidhi")
+    try:
+        downloaded = adapter.download_product(product_id, collection, dest_dir)
+    except BhoonidhiAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    boundary = field_boundary_wkt(field)
+    try:
+        result = BhoonidhiRasterService.process_product_zip(
+            zip_path=downloaded["path"],
+            field_boundary_wkt=boundary,
+            field_id=field_id,
+            collection_id=collection,
+            product_metadata=downloaded.get("metadata"),
+        )
+    except Exception as exc:
+        logger.error("Bhoonidhi raster processing failed for %s: %s", product_id, exc)
+        raise HTTPException(status_code=500, detail=f"Raster processing failed: {exc}")
+
+    record_id = None
+    if result.get("status") == "VERIFIED_REAL_RASTER":
+        stats = result.get("field_statistics", {})
+        ndvi_info = stats.get("ndvi", {})
+        ndmi_info = stats.get("ndmi", {})
+        meta = result.get("scene_metadata", {})
+        mean_ndvi = ndvi_info.get("mean")
+        mean_ndmi = ndmi_info.get("mean")
+
+        sat_record = models.SatelliteRecordModel(field_id=field_id)
+        acq_date = meta.get("acquisition_date") or datetime.utcnow().strftime("%Y-%m-%d")
+        sat_record.recorded_date = str(acq_date)[:10]
+        sat_record.ndvi_value = mean_ndvi
+        sat_record.ndwi_value = mean_ndmi
+
+        if mean_ndvi is not None:
+            canopy = int(round(max(0.0, min(100.0, (mean_ndvi - 0.1) / 0.75 * 100.0))))
+            spad = round(max(0.0, min(65.0, mean_ndvi * 55.0 + 10.0)), 1)
+            status_text = "Healthy" if mean_ndvi >= 0.40 else ("Moderate" if mean_ndvi >= 0.20 else "Stressed")
+        else:
+            canopy = None
+            spad = None
+            status_text = "Unknown"
+
+        sat_record.chlorophyll_spad = spad
+        sat_record.canopy_cover_pct = canopy
+        sat_record.health_status = status_text
+        sat_record.layman_advice = (
+            f"ISRO Bhoonidhi {meta.get('satellite', 'Resourcesat')} LISS-3 observation "
+            f"(NDVI {mean_ndvi:.2f}, NDMI {mean_ndmi:.2f})."
+            if mean_ndvi is not None and mean_ndmi is not None
+            else "ISRO Bhoonidhi observation recorded."
+        )
+        sat_record.disclaimer = result.get("provenance") or "ISRO / NRSC Bhoonidhi LISS-III"
+        sat_record.is_sample = False
+
+        db.add(sat_record)
+        if status_text != "Unknown":
+            field.status = status_text
+        db.commit()
+        db.refresh(sat_record)
+        record_id = sat_record.id
+
+    return {
+        "download": {
+            "product_id": downloaded["product_id"],
+            "collection_id": downloaded["collection_id"],
+            "size_bytes": downloaded["size_bytes"],
+            "sha256": downloaded["sha256"],
+            "integrity": downloaded["integrity"],
+            "reused_existing": downloaded.get("reused_existing", False),
+        },
+        "processing": result,
+        "database_record_id": record_id,
+    }
+
+
+@app.post("/api/v1/satellite/bhoonidhi/order")
+def order_bhoonidhi_product(
+    product_id: str = Query(...),
+    collection: str = Query(...),
+    user: models.UserModel = Depends(get_current_user_strict),
+):
+    """Return the official Browse & Order instructions for an Online=N product."""
+    adapter = IsroBhoonidhiAdapter()
+    return adapter.request_order(product_id, collection)
+
+
 @app.post("/api/v1/satellite/bhoonidhi/auth-test")
-def test_bhoonidhi_authentication():
-    """
-    Test direct authentication against ISRO Bhoonidhi token endpoint with backend credentials.
-    """
+def test_bhoonidhi_authentication(request: Request):
+    """Admin/internal-only credential check against the Bhoonidhi token endpoint."""
+    require_admin_or_internal(request)
     adapter = IsroBhoonidhiAdapter()
     token = adapter.authenticate()
     return {
         "is_configured": adapter.is_configured,
         "authenticated": bool(token),
-        "user_id": adapter.user_id if adapter.is_configured else "NOT_SET",
         "message": "Bhoonidhi token acquired successfully." if token else (
-            "Bhoonidhi credentials not set in backend/.env. Add BHOONIDHI_USER_ID and BHOONIDHI_PASSWORD to authenticate live API." if not adapter.is_configured else "Bhoonidhi authentication failed with configured credentials."
-        )
+            "Bhoonidhi credentials are not set in backend/.env."
+            if not adapter.is_configured
+            else "Bhoonidhi authentication failed with configured credentials."
+        ),
     }
 
 
@@ -1539,11 +1859,12 @@ def get_notification_deliveries(
 
 
 @app.get("/api/v1/notifications/scheduler/status")
-def get_scheduler_status():
+def get_scheduler_status(request: Request):
     """
-    Get real-time operational status, heartbeat, and execution history
-    for the automated background notification scheduler daemon.
+    Admin/internal-only: real-time operational status, heartbeat, and execution
+    history for the automated background notification scheduler daemon.
     """
+    require_admin_or_internal(request)
     return notification_scheduler.get_status()
 
 
@@ -1557,12 +1878,15 @@ def get_fcm_status():
 
 @app.post("/api/v1/notifications/scheduler/trigger")
 def trigger_scheduler_execution(
-    force: bool = Query(True, description="Force execution even if already executed today"),
+    request: Request,
+    force: bool = Query(False, description="Force execution even if already executed today (admin/internal only)"),
     db: Session = Depends(get_db)
 ):
     """
-    Trigger an immediate automated evaluation pass across all active farmers.
+    Admin/internal-only: trigger an immediate automated evaluation pass across
+    all active farmers. Normal users cannot force a global run.
     """
+    require_admin_or_internal(request)
     return notification_scheduler.trigger_scheduled_run(db=db, force=force)
 
 
@@ -1762,3 +2086,134 @@ def mark_notification_as_read(
     db.commit()
 
     return {"status": "success", "id": ev.id, "is_read": True}
+
+
+# -------------------------------------------------------------
+# 18. AI Agricultural Prediction Engine & Multi-Source Satellite Fallback
+# -------------------------------------------------------------
+@app.get("/api/v1/intelligence/field-status/{field_id}", response_model=schemas.FieldIntelligenceResponse)
+def get_field_agricultural_intelligence(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Comprehensive Agricultural Intelligence & Satellite Fallback Synthesis.
+    Combines multi-source satellite evaluation (Copernicus + Bhoonidhi), continuous
+    FAO-56 hydrological water balance modeling, crop phenology, and bilingual
+    English/Tamil dashboard.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    engine = AgriculturalPredictionEngine()
+    result = engine.get_full_field_intelligence(field_id=field.id, db=db)
+    if result.get("status") == "FIELD_NOT_FOUND":
+        raise HTTPException(status_code=404, detail=result.get("error"))
+    return result
+
+
+@app.get("/api/v1/intelligence/irrigation-prediction/{field_id}")
+def get_irrigation_prediction(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Module A: FAO-56 Continuous Soil Water Balance & Irrigation Demand.
+    Projects root-zone depletion from ET0, Kc, precipitation, and soil hydraulics.
+    Outputs net/gross irrigation depths and volume in litres and m^3.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    engine = AgriculturalPredictionEngine()
+    intel = engine.get_full_field_intelligence(field_id=field.id, db=db)
+    return intel["modules"]["irrigation_demand"]
+
+
+@app.get("/api/v1/intelligence/water-stress-risk/{field_id}")
+def get_water_stress_risk_prediction(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Module B: Crop Water Stress Risk Assessment.
+    Computes depletion ratio (Dr/RAW), atmospheric Vapor Pressure Deficit (VPD),
+    and precipitation deficits over 7-day and 14-day horizons.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    engine = AgriculturalPredictionEngine()
+    intel = engine.get_full_field_intelligence(field_id=field.id, db=db)
+    return intel["modules"]["water_stress_risk"]
+
+
+@app.get("/api/v1/intelligence/crop-growth/{field_id}")
+def get_crop_growth_prediction(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Module C: Phenological Crop Growth Stage & Thermal Time (GDD).
+    Calculates Growing Degree Days accumulated since sowing date and dynamic Kc.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    engine = AgriculturalPredictionEngine()
+    intel = engine.get_full_field_intelligence(field_id=field.id, db=db)
+    return intel["modules"]["crop_growth_stage"]
+
+
+@app.get("/api/v1/intelligence/spraying-suitability")
+def get_spraying_suitability_prediction(
+    field_id: Optional[int] = Query(None, description="Registered field ID"),
+    lat: Optional[float] = Query(None, description="Latitude"),
+    lon: Optional[float] = Query(None, description="Longitude"),
+    operation_type: str = Query("foliar_nutrient", description="herbicide, fungicide, or foliar_nutrient"),
+    crop_type: str = Query("Paddy (Rice)", description="Crop type"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Module D: Spraying Suitability & Stull Psychrometric Delta T.
+    Evaluates wind speed, gusts, rain probability, temperature, and Delta T.
+    """
+    target_crop = crop_type
+    target_lat = lat
+    target_lon = lon
+
+    if field_id is not None:
+        field = get_field_with_ownership(field_id, user, db)
+        target_crop = field.crop_type or crop_type
+        target_lat = field.latitude
+        target_lon = field.longitude
+
+    if target_lat is None or target_lon is None:
+        raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
+
+    weather_data = None
+    try:
+        forecast = OpenMeteoAdapter.get_forecast(target_lat, target_lon)
+        if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS"]:
+            weather_data = forecast
+    except Exception as exc:
+        logger.warning("Weather fetch failed for spraying suitability: %s", exc)
+
+    return AgriculturalPredictionEngine.evaluate_spraying_suitability(
+        weather=weather_data,
+        crop_type=target_crop,
+        operation_type=operation_type
+    )
+
+
+@app.get("/api/v1/intelligence/vegetation-trend/{field_id}")
+def get_vegetation_trend_prediction(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db)
+):
+    """
+    Module E: Multi-Temporal Vegetation Trend Analysis.
+    STRICT REQUIREMENT: Requires at least 2 valid historical satellite observations.
+    Refuses to extrapolate if < 2 observations exist.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    return AgriculturalPredictionEngine.evaluate_vegetation_trend(field=field, db=db)
+

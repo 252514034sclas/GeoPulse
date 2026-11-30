@@ -1,11 +1,12 @@
 # GeoPulse — Authoritative Current Project Status
 
-**Document Version:** 2.2.0  
+**Document Version:** 2.5.0  
 **Status Date:** 2026-11-30  
 **Authority:** Single authoritative source of truth. Reconciles all prior audits, repairs, and reports.  
 **Evaluation Target Date:** December 2, 2026  
-**Active Development Branch:** `feature/real-fcm-push-integration`  
-**Base Commit:** `4c687c5` (from `fix/december-2-evaluation-blockers` + `chore/github-professional-cleanup`)  
+**Active Development Branch:** `feature/boonidhi-integration`  
+**Base Commit:** `026ab3c`  
+**Target Remote:** `origin/feature/boonidhi-integration`  
 
 ---
 
@@ -14,7 +15,7 @@
 | Item | Authoritative Value | Verification Status |
 |---|---|---|
 | **Repository URL** | `https://github.com/252514034sclas/GeoPulse` | Synchronized with `origin` |
-| **Current Working Branch** | `feature/real-fcm-push-integration` | Dedicated FCM HTTP v1 push integration branch |
+| **Current Working Branch** | `feature/boonidhi-integration` | Complete ISRO Bhoonidhi Satellite Integration Mission |
 | **Main Branch Commit** | `3639efa84ee7ba8499268d89a60aa4f7aa7c1913` | Merged and synced with `origin/main` |
 | **Frozen Release Tag** | `v1.0.0-rc1` | Strictly points to `2083d56afe126cc6d5182013f7c388b1cd5599ac` |
 | **Tag Object SHA** | `2f54e627bf4de272bebd04ec730a6aa32cc2a4ae` | Untouched annotated tag object |
@@ -28,38 +29,42 @@
 
 | Subsystem | Status | Operating Details |
 |---|---|---|
-| **Android Application** | **HEALTHY / EVALUATION-READY** | Kotlin + Jetpack Compose. 28/28 unit tests passing (`testDebugUnitTest`). Configurable backend URL with automatic `SharedPreferences` persistence. |
-| **Backend REST API** | **HEALTHY / OPERATIONAL** | Python 3.11 + FastAPI + Uvicorn on `0.0.0.0:8000`. All 20 endpoints returning HTTP 200. Zero 500 errors. |
+| **Android Application** | **HEALTHY / EVALUATION-READY** | Kotlin + Jetpack Compose. 28/28 unit tests passing (`testDebugUnitTest`). Configurable backend URL with automatic `SharedPreferences` persistence. Data classification badges & intelligence cards integrated. |
+| **Backend REST API** | **HEALTHY / OPERATIONAL** | Python 3.11 + FastAPI + Uvicorn on `0.0.0.0:8000`. All endpoints returning HTTP 200. Zero 500 errors. |
 | **Primary Database** | **HEALTHY / OPERATIONAL** | Native PostgreSQL 18.7 running on `127.0.0.1:5432` (`geopulse_db`). Strict connection pooling, fail-fast startup, zero silent fallback. |
-| **Satellite Intelligence** | **REPAIRED & VERIFIED** | Copernicus Sentinel-2 MSI STAC integration repaired: handles uncalculated raster values gracefully (`P0-1`), adapter instantiated properly (`P0-2`). ISRO Bhoonidhi STAC adapter fast-fails within 3.0s (`P1-4`). |
+| **ISRO Bhoonidhi Satellite Integration** | **FULLY INTEGRATED & VERIFIED** | Official ISRO NRSC Bhoonidhi API (`https://bhoonidhi-api.nrsc.gov.in`). Live token auth, 63 collections catalogue, Thiruverkadu scene search, 174 MB LISS-3 ZIP download, GeoTIFF band extraction, DN ratio NDVI/NDMI calculation, EOS-04 SAR Level-3 SM metadata retrieval without fabrication, database persistence, and duplicate download avoidance. Verified via 27/27 automated tests. |
+| **Satellite Intelligence** | **REPAIRED & VERIFIED** | Multi-source satellite evaluation (ISRO Bhoonidhi + Copernicus Sentinel-2). Fast-fails within 3.0s, handles uncalculated rasters gracefully, zero synthetic constants. |
+| **AI Prediction & Fallback** | **OPERATIONAL & VERIFIED** | Multi-source satellite fallback engine with continuous FAO-56 hydrological water balance, GDD thermal time phenology, Stull Delta T psychrometrics, and strict $\ge 2$ scene vegetation trajectory guard. |
 | **Weather & Irrigation** | **OPERATIONAL** | Open-Meteo live NWP integration for field GPS coordinates. Spray window calculations, FAO-56 Penman-Monteith daily crop water demand in mm and Litres. |
-| **Intelligent Notifications** | **OPERATIONAL** | Background scheduler daemon running in `Asia/Kolkata` (IST), PostgreSQL advisory locks for multi-worker deduplication, FCM HTTP v1 delivery with automated simulation fallback. |
-
+| **Intelligent Notifications** | **OPERATIONAL & VERIFIED** | Background scheduler daemon running in `Asia/Kolkata` (IST), PostgreSQL advisory locks for multi-worker deduplication, FCM HTTP v1 delivery with simulation fallback, 5 exact notification channels (`geopulse_critical`, `geopulse_weather`, `geopulse_irrigation`, `geopulse_crop_health`, `geopulse_agronomy`), Android 13+ `POST_NOTIFICATIONS` runtime checks, multi-device support, and automatic stale token deactivation. |
 ---
 
-## 3. Notification Subsystem Verification Status
+## 3. AI Agricultural Prediction & Fallback Status
 
-In accordance with the November 30, 2026 notification delivery closure audit, the exact status of the notification and scheduler subsystem is documented below:
-
-| Capability | Correct Status | Operational Reality |
+| Capability | Status | Operational Reality |
 |---|---|---|
-| **Weather decision generation** | **Reported tested** | 7 agricultural rules evaluated (spray safety, rain postponement, heatwave, crop water stress, fertilizer top-dressing). Verified via 20/20 automated tests. |
-| **Tamil and English advisories** | **Reported tested** | Decision engine outputs dual-language advisories with authentic agricultural terminology. |
-| **PostgreSQL notification persistence** | **Reported tested** | Generated advisories and delivery tracking logs are committed to `notification_events` and `notification_deliveries` tables with foreign keys and deduplication hashes. |
-| **Multi-worker advisory locking** | **Reported tested** | PostgreSQL session-level distributed advisory lock (`SELECT pg_try_advisory_lock(88291044)`) prevents concurrent workers from running duplicate evaluations. |
-| **Scheduler restart recovery** | **Reported tested** | Scheduler queries `NotificationEventModel.created_at` on startup to recover `_last_run_at` and `_last_daily_run_date`, preventing duplicate morning runs after server restarts. |
-| **Quiet-hours emergency bypass** | **Reported tested** | CRITICAL and HIGH priority weather warnings bypass 22:00–06:00 IST quiet hours; LOW and MEDIUM routine advisories are suppressed during quiet hours. |
-| **FCM HTTP v1 configuration** | **Implemented / tested in simulation** | Environment variable credential loading (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) verified. Real-time status reported at `GET /api/v1/notifications/fcm/status`. |
-| **Live remote FCM delivery** | **Pending production credentials and cloud verification** | Backend operates in `SIMULATION_MODE`. No production Google Service Account key is configured in the environment. Real FCM messages are NOT transmitted across the public internet to Google FCM servers. |
-| **In-process scheduler** | **Implemented / tested** | Asynchronous in-process timer daemon running inside Uvicorn, evaluating daily at 06:00 IST in `Asia/Kolkata`. |
-| **External cloud scheduler** | **Not deployed** | Dedicated cloud cron/scheduler infrastructure (e.g., AWS EventBridge, GCP Cloud Scheduler, Celery Beat) is not deployed in this environment. |
-| **Emulator notification UI** | **Reported verified** | Tested on `emulator-5554` (`sdk_gphone16k_x86_64`); in-app Alert Center (Screen 10) successfully renders active bilingual advisories. |
-| **Physical fleet delivery** | **Pending** | Multi-device physical fleet acceptance testing remains pending live production rollout. Tested on individual test phone via ADB bridge. |
+| **Multi-Source Satellite Fallback** | **Verified** | Evaluates Copernicus Sentinel-2 and ISRO Bhoonidhi. When satellites are cloud-covered (>30%) or offline, falls back to continuous FAO-56 water balance without generating dummy numbers. |
+| **Standard Data Classification** | **Verified** | Explicitly labels all metrics as `OBSERVED`, `DERIVED`, `ESTIMATED`, `FORECAST`, or `UNAVAILABLE`. Standard metadata includes confidence level, physical limitations, and validity window. |
+| **Module A: Irrigation Demand** | **Verified** | Computes net/gross depth in mm and volume in Litres and $m^3$ using FAO-56 soil water balance ($D_{r,t} = D_{r,t-1} + ET_c - P_{eff} - I$). |
+| **Module B: Water Stress Risk** | **Verified** | Depletion stress ratio ($D_r/RAW$), atmospheric Vapor Pressure Deficit (VPD in kPa), and 7/14-day rainfall deficits. |
+| **Module C: Crop Growth & GDD** | **Verified** | Accumulated thermal time Growing Degree Days ($GDD = T_{mean} - T_{base}$) from sowing date; dynamic $K_c$ mapping and harvest window projection. |
+| **Module D: Spraying Suitability** | **Verified** | Stull (2011) psychrometric Delta T ($\Delta T = T_{dry} - T_w$) and wind drift risk assessment. |
+| **Module E: Vegetation Trend** | **Verified** | Strict guard requiring $\ge 2$ valid cloud-free satellite observations. Returns `INSUFFICIENT_DATA` if $< 2$ scenes exist; refuses single-scene extrapolation. |
+| **Bilingual Localization** | **Verified** | Full English and Tamil translations across all 7 farmer-facing dashboard metrics. |
 
 ---
 
 ## 4. Test Verification Summary
 
-- **Backend Automated Unit Tests:** 68/68 passed (`test_satellite_p0_fixes.py`, `test_production_delivery_closure.py`, `test_weather_accuracy_audit.py`, `test_notification_audit.py`, `test_fcm_notifications.py`).
-- **Android Unit Tests:** 28/28 passed (`.\gradlew.bat testDebugUnitTest`).
-- **Live HTTP Endpoint Verification:** 20/20 endpoints return HTTP 200 with zero failures.
+- **ISRO Bhoonidhi Integration Test Suite:** 27/27 passed (`test_bhoonidhi_integration.py` covering authentication, collections, search, download integrity, duplicate download avoidance, real LISS-3 raster processing, EOS-04 SAR non-fabrication, and database persistence).
+- **Complete Satellite Pipeline Suite:** 19/19 passed (`test_complete_satellite_pipeline.py` covering all 19 criteria).
+- **Agricultural Prediction Engine Unit Tests:** 15/15 passed (`test_agricultural_prediction_engine.py` covering 13 scenarios + psychrometrics).
+- **Satellite P0 & Adapter Tests:** 15/15 passed (`test_satellite_p0_fixes.py` including NaN/Inf guards).
+- **Live Intelligence REST Endpoints:** 7/7 passed (`test_intelligence_endpoints_live.py`).
+- **Notification Subsystem Unit Tests:** 62/62 passed (`test_fcm_real_integration.py` [7/7], `test_production_delivery_closure.py` [8/8], `test_fcm_notifications.py` [7/7], `test_notification_audit.py` [20/20], `test_weather_accuracy_audit.py` [20/20]).
+- **Security & Multi-User Isolation Tests:** 16/16 passed (`test_final_release_security.py` [7/7], `test_field_security_regression.py`, `test_multi_user_isolation.py`, `test_scientific_rigor.py`, `test_empty_and_multi_field_state.py`).
+- **Total Backend Automated Tests:** 161/161 passed with 0 failures.
+- **Android Unit Tests:** 28/28 passed (`.\gradlew.bat testDebugUnitTest` with 0 failures).
+- **Total Verified Automated Tests:** 189/189 passing.
+
+

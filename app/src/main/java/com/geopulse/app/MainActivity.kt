@@ -1,6 +1,8 @@
 package com.geopulse.app
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -72,6 +74,13 @@ class MainActivity : ComponentActivity() {
         // Initialize Android notification channels
         GeoPulseFirebaseMessagingService.createNotificationChannels(this)
 
+        // Android 13+ (API 33+) POST_NOTIFICATIONS runtime permission request
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
+
         // Retrieve and register FCM token if available
         try {
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
@@ -84,51 +93,63 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "Firebase Messaging initialization: ${e.message}")
         }
 
-        val target = intent?.getStringExtra("TARGET_SCREEN")
-        if (!target.isNullOrEmpty()) {
-            if (isDestinationAllowed(target)) {
-                val destinationClass = ALLOWED_DESTINATIONS[target]!!
-                val isLoggedIn = UserSession.isLoggedIn(this)
-                val isPublicScreen = isPublicDestination(target)
-
-                // Enforce authentication check: protected screens cannot be accessed anonymously
-                if (isLoggedIn || isPublicScreen) {
-                    val rawFieldId = intent?.getIntExtra("FIELD_ID", -1) ?: -1
-                    if (rawFieldId > 0 && isLoggedIn) {
-                        if (UserSession.isFieldOwned(this, rawFieldId)) {
-                            UserSession.setSelectedFieldId(this, rawFieldId)
-                        } else {
-                            Log.w(TAG, "Security: Untrusted/unverified FIELD_ID $rawFieldId rejected. Not in verified owned fields. Preserving existing selection.")
-                            intent?.removeExtra("FIELD_ID")
-                        }
-                    }
-
-                    // Security: Sanitize intent extras to prevent untrusted callers from overriding authentication state
-                    val sanitizedIntent = Intent(this, destinationClass).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        putExtras(intent)
-                        removeExtra("auth_token")
-                        removeExtra("token")
-                        removeExtra("user_id")
-                        removeExtra("email")
-                        removeExtra("password")
-                        removeExtra("api_key")
-                    }
-                    startActivity(sanitizedIntent)
-                    finish()
-                    return
-                } else {
-                    Log.w(TAG, "Unauthorized deep-link routing attempt to $target blocked. Redirecting to LoginActivity.")
-                    startActivity(Intent(this, LoginActivity::class.java))
-                    finish()
-                    return
-                }
-            } else {
-                Log.w(TAG, "Rejecting unlisted target destination '$target' not in security allowlist.")
-            }
+        if (handleNotificationRouting(intent)) {
+            finish()
+            return
         }
 
         startActivity(Intent(this, SplashActivity::class.java))
         finish()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationRouting(intent)
+    }
+
+    private fun handleNotificationRouting(targetIntent: Intent?): Boolean {
+        val target = targetIntent?.getStringExtra("TARGET_SCREEN")
+        if (target.isNullOrEmpty()) return false
+
+        if (isDestinationAllowed(target)) {
+            val destinationClass = ALLOWED_DESTINATIONS[target]!!
+            val isLoggedIn = UserSession.isLoggedIn(this)
+            val isPublicScreen = isPublicDestination(target)
+
+            // Enforce authentication check: protected screens cannot be accessed anonymously
+            if (isLoggedIn || isPublicScreen) {
+                val rawFieldId = targetIntent.getIntExtra("FIELD_ID", -1)
+                if (rawFieldId > 0 && isLoggedIn) {
+                    if (UserSession.isFieldOwned(this, rawFieldId)) {
+                        UserSession.setSelectedFieldId(this, rawFieldId)
+                    } else {
+                        Log.w(TAG, "Security: Untrusted/unverified FIELD_ID $rawFieldId rejected. Not in verified owned fields. Preserving existing selection.")
+                        targetIntent.removeExtra("FIELD_ID")
+                    }
+                }
+
+                // Security: Sanitize intent extras to prevent untrusted callers from overriding authentication state
+                val sanitizedIntent = Intent(this, destinationClass).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtras(targetIntent)
+                    removeExtra("auth_token")
+                    removeExtra("token")
+                    removeExtra("user_id")
+                    removeExtra("email")
+                    removeExtra("password")
+                    removeExtra("api_key")
+                }
+                startActivity(sanitizedIntent)
+                return true
+            } else {
+                Log.w(TAG, "Unauthorized deep-link routing attempt to $target blocked. Redirecting to LoginActivity.")
+                startActivity(Intent(this, LoginActivity::class.java))
+                return true
+            }
+        } else {
+            Log.w(TAG, "Rejecting unlisted target destination '$target' not in security allowlist.")
+            return false
+        }
     }
 }

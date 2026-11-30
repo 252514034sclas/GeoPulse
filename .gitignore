@@ -102,3 +102,11 @@ backend/ui_*.xml
 Thumbs.db
 ehthumbs.db
 [Nn]on[Dd]ebug/
+
+# ------------------------------------------------------------------------------
+# 10. Satellite Raster Data & Large Archives (NEVER COMMIT)
+# ------------------------------------------------------------------------------
+backend/data/
+*.zip
+*.tif
+*.tiff

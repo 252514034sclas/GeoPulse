@@ -86,6 +86,28 @@ class TestSatelliteP0NullHandling(unittest.TestCase):
         self.assertEqual(result["health_tier"], "Unavailable")
         self.assertIsNone(result["canopy_cover_pct"])
 
+    def test_interpret_ndvi_nan_and_inf(self):
+        """NaN and Inf float inputs must return safe No Satellite Observation state."""
+        res_nan = interpret_ndvi(float("nan"))
+        self.assertEqual(res_nan["status"], "No Satellite Observation")
+        self.assertEqual(res_nan["health_tier"], "Unavailable")
+        self.assertIsNone(res_nan["canopy_cover_pct"])
+
+        res_inf = interpret_ndvi(float("inf"))
+        self.assertEqual(res_inf["status"], "No Satellite Observation")
+        self.assertEqual(res_inf["health_tier"], "Unavailable")
+        self.assertIsNone(res_inf["canopy_cover_pct"])
+
+    def test_interpret_ndwi_nan_and_inf(self):
+        """NaN and Inf NDWI inputs return safe unavailable status."""
+        res_nan = interpret_ndwi(float("nan"))
+        self.assertEqual(res_nan["rating"], "Unavailable")
+        self.assertIsNone(res_nan["moisture_pct"])
+
+        res_inf = interpret_ndwi(float("-inf"))
+        self.assertEqual(res_inf["rating"], "Unavailable")
+        self.assertIsNone(res_inf["moisture_pct"])
+
     def test_interpret_ndwi_none_and_zero(self):
         """Missing NDMI (None) returns safe unavailable status."""
         result_none = interpret_ndwi(None)

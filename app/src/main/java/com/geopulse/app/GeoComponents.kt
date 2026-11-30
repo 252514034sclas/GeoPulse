@@ -3235,16 +3235,18 @@ fun AppSettingsSyncModule() {
                             Text("Test Connection", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
-                        OutlinedButton(
-                            onClick = {
-                                serverUrlInput = "http://172.23.176.200:8000/"
-                                ApiClient.setAndPersistBaseUrl(context, "http://172.23.176.200:8000/")
-                                testStatus = "Set to Host Wi-Fi IP (172.23.176.200)"
-                            },
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Set Host IP", fontSize = 12.sp)
+                        if (BuildConfig.DEBUG) {
+                            OutlinedButton(
+                                onClick = {
+                                    serverUrlInput = "http://172.23.176.200:8000/"
+                                    ApiClient.setAndPersistBaseUrl(context, "http://172.23.176.200:8000/")
+                                    testStatus = "Set to Host Wi-Fi IP (172.23.176.200)"
+                                },
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Set Host IP", fontSize = 12.sp)
+                            }
                         }
                     }
 
@@ -3746,4 +3748,143 @@ fun GeoDetailScreenContent(
         }
     }
 }
+
+// -------------------------------------------------------------
+// Agricultural Intelligence & Data Classification Badges
+// -------------------------------------------------------------
+private data class ClassificationBadgeConfig(
+    val bg: Color,
+    val fg: Color,
+    val labelEn: String,
+    val labelTa: String
+)
+
+@Composable
+fun DataClassificationBadge(
+    classification: String,
+    modifier: Modifier = Modifier
+) {
+    val isTamil = com.geopulse.app.util.GeoLanguageManager.isTamil
+    val config = when (classification.uppercase()) {
+        "OBSERVED" -> ClassificationBadgeConfig(
+            bg = Color(0xFF1B3B1B),
+            fg = LimeAccent,
+            labelEn = "OBSERVED",
+            labelTa = "நேரடி செயற்கைக்கோள் பார்வை"
+        )
+        "DERIVED" -> ClassificationBadgeConfig(
+            bg = Color(0xFF102830),
+            fg = CyanAccent,
+            labelEn = "DERIVED",
+            labelTa = "கணக்கிடப்பட்ட பதிவு"
+        )
+        "ESTIMATED" -> ClassificationBadgeConfig(
+            bg = Color(0xFF382510),
+            fg = GoldAccent,
+            labelEn = "ESTIMATED (FAO-56)",
+            labelTa = "மாதிரி மதிப்பீடு"
+        )
+        "FORECAST" -> ClassificationBadgeConfig(
+            bg = Color(0xFF281E3B),
+            fg = Color(0xFFB388FF),
+            labelEn = "NWP FORECAST",
+            labelTa = "வானிலை மாதிரி"
+        )
+        else -> ClassificationBadgeConfig(
+            bg = Color(0xFF3A1818),
+            fg = RedAccent,
+            labelEn = "UNAVAILABLE",
+            labelTa = "கிடைக்கவில்லை"
+        )
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = config.bg,
+        border = BorderStroke(1.dp, config.fg.copy(alpha = 0.5f))
+    ) {
+        Text(
+            text = if (isTamil) config.labelTa else config.labelEn,
+            color = config.fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+fun FieldIntelligenceSummaryCard(
+    intelligence: FieldIntelligenceDto,
+    modifier: Modifier = Modifier
+) {
+    val isTamil = com.geopulse.app.util.GeoLanguageManager.isTamil
+    val isDark = ThemePreferences.isDarkTheme
+    val langKey = if (isTamil) "ta" else "en"
+    val dashboard = intelligence.bilingualDashboard?.get(langKey) ?: emptyMap()
+    val fallback = intelligence.satelliteFallbackStatus
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDark) DarkSurface else Color(0xFFF7FBF7)
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (fallback.activeFallback) GoldAccent.copy(alpha = 0.6f) else LeafGreen.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isTamil) "விவசாய நுண்ணறிவு & தரவு நிலை" else "Agricultural Intelligence & Data Status",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) TextLight else DarkBackground
+                )
+                DataClassificationBadge(classification = fallback.classification)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (fallback.activeFallback) {
+                Text(
+                    text = if (isTamil) "செயற்கைக்கோள் தரவு மாற்று வழி: ${fallback.fallbackMechanism}"
+                           else "Satellite Fallback Active: ${fallback.fallbackMechanism}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = GoldAccent
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            dashboard["irrigation_demand"]?.let { demand ->
+                Text(
+                    text = demand,
+                    fontSize = 13.sp,
+                    color = if (isDark) TextMuted else Color(0xFF334433),
+                    lineHeight = 18.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            dashboard["crop_growth_stage"]?.let { growth ->
+                Text(
+                    text = growth,
+                    fontSize = 13.sp,
+                    color = if (isDark) TextMuted else Color(0xFF334433),
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
 

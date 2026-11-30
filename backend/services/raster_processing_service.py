@@ -6,7 +6,7 @@ import io
 import time
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional, Tuple
 import httpx
 import numpy as np
@@ -72,21 +72,105 @@ class RasterProcessingService:
     """
 
     CACHE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "real_raster_results.json")
+    CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raster_cache")
+    DEFAULT_CACHE_MAX_AGE_DAYS = 60
 
     @classmethod
-    def get_verified_raster_results(cls, field_id: int = 1) -> Dict[str, Any]:
-        """
-        Loads cached verified real raster processing results if available,
-        otherwise triggers fresh processing pipeline.
-        """
-        if os.path.exists(cls.CACHE_FILE):
-            try:
-                with open(cls.CACHE_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception as e:
-                logger.warning(f"Failed to read cached raster results: {e}")
+    def cache_path(cls, field_id: int) -> str:
+        return os.path.join(cls.CACHE_DIR, f"real_raster_results_field_{int(field_id)}.json")
 
-        return cls.process_field_raster(field_id=field_id)
+    @classmethod
+    def _validate_cache_payload(
+        cls,
+        payload: Dict[str, Any],
+        field_id: int,
+        scene_id: Optional[str],
+        max_age_days: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Reject a cache entry that belongs to another field, another scene, or is stale."""
+        if not isinstance(payload, dict):
+            return None
+        stats = payload.get("field_statistics") or {}
+        meta = payload.get("scene_metadata") or {}
+
+        cached_field = stats.get("field_id", meta.get("field_id"))
+        if cached_field is None or int(cached_field) != int(field_id):
+            logger.warning(
+                "Raster cache field mismatch (cache field=%s, requested field=%s); refusing to reuse it.",
+                cached_field,
+                field_id,
+            )
+            return None
+
+        if scene_id is not None and meta.get("scene_id") != scene_id:
+            logger.warning("Raster cache scene mismatch; refusing to reuse it.")
+            return None
+
+        acquisition = meta.get("acquisition_date") or meta.get("acquisition_time")
+        age_days: Optional[float] = None
+        if acquisition:
+            try:
+                acq = datetime.fromisoformat(str(acquisition).replace("Z", "+00:00"))
+                if acq.tzinfo is None:
+                    acq = acq.replace(tzinfo=timezone.utc)
+                age_days = (datetime.now(timezone.utc) - acq).total_seconds() / 86400.0
+            except Exception:
+                age_days = None
+
+        if age_days is not None and age_days > max_age_days:
+            logger.info(
+                "Raster cache for field %s is %.1f days old (limit %s); treating it as stale.",
+                field_id,
+                age_days,
+                max_age_days,
+            )
+            return None
+
+        result = dict(payload)
+        result["is_cached"] = True
+        result["cache_age_days"] = round(age_days, 2) if age_days is not None else None
+        result["data_freshness_label"] = (
+            f"CACHED observation ({round(age_days, 1)} days old)" if age_days is not None else "CACHED observation (age unknown)"
+        )
+        return result
+
+    @classmethod
+    def get_verified_raster_results(
+        cls,
+        field_id: int = 1,
+        scene_id: Optional[str] = None,
+        max_age_days: int = DEFAULT_CACHE_MAX_AGE_DAYS,
+        allow_live_fetch: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Load a field-specific verified raster cache entry.
+
+        A cache entry is only returned when its ``field_id`` matches, its scene
+        identity matches (when requested), and its acquisition date is within
+        ``max_age_days``. There is deliberately no field-agnostic fallback.
+        """
+        candidates = [cls.cache_path(field_id)]
+        # Legacy single-file cache: only accepted when its stored field_id matches.
+        if os.path.exists(cls.CACHE_FILE):
+            candidates.append(cls.CACHE_FILE)
+
+        for path in candidates:
+            if not os.path.exists(path):
+                continue
+            try:
+                with open(path, "r", encoding="utf-8") as handle:
+                    payload = json.load(handle)
+            except Exception as exc:
+                logger.warning("Failed to read cached raster results from %s: %s", path, exc)
+                continue
+
+            validated = cls._validate_cache_payload(payload, field_id, scene_id, max_age_days)
+            if validated is not None:
+                return validated
+
+        if allow_live_fetch:
+            return cls.process_field_raster(field_id=field_id)
+        return None
 
     @classmethod
     def process_field_raster(
@@ -195,6 +279,7 @@ class RasterProcessingService:
             "status": "VERIFIED_REAL_RASTER",
             "scene_metadata": {
                 "scene_id": scene_id,
+                "field_id": field_id,
                 "provider": "European Space Agency (ESA) Copernicus Data Space",
                 "satellite": "Sentinel-2C",
                 "sensor": "MSI (MultiSpectral Instrument)",
@@ -238,7 +323,13 @@ class RasterProcessingService:
             }
         }
 
-        with open(cls.CACHE_FILE, "w", encoding="utf-8") as f:
+        os.makedirs(cls.CACHE_DIR, exist_ok=True)
+        result["is_cached"] = False
+        result["cache_metadata"] = {
+            "field_id": int(field_id),
+            "cached_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with open(cls.cache_path(field_id), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
 
         return result

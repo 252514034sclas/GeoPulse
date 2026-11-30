@@ -132,16 +132,19 @@ def send_fcm_notification(
             "message_id": None
         }
 
-    # Map category to specific Android notification channel
-    channel_mapping = {
-        "Irrigation": "geopulse_irrigation",
-        "Weather": "geopulse_weather",
-        "Spraying": "geopulse_weather",
-        "CropHealth": "geopulse_crop_health",
-        "Agronomy": "geopulse_agronomy",
-        "Inspection": "geopulse_agronomy"
-    }
-    channel_id = channel_mapping.get(category, "geopulse_advisories")
+    # Map category and priority to specific Android notification channel
+    if priority == "CRITICAL" or category in ["Critical", "SevereWeather"]:
+        channel_id = "geopulse_critical"
+    else:
+        channel_mapping = {
+            "Irrigation": "geopulse_irrigation",
+            "Weather": "geopulse_weather",
+            "Spraying": "geopulse_weather",
+            "CropHealth": "geopulse_crop_health",
+            "Agronomy": "geopulse_agronomy",
+            "Inspection": "geopulse_agronomy"
+        }
+        channel_id = channel_mapping.get(category, "geopulse_agronomy")
 
     # Stringify all data values for FCM compliance
     safe_data = {str(k): str(v) for k, v in (data or {}).items()}
@@ -178,7 +181,7 @@ def send_fcm_notification(
                 color="#2E7D32",
                 sound="default",
                 click_action="OPEN_NOTIFICATION_CENTER",
-                tag=f"{category.lower()}_{data.get('field_id', 'general')}"
+                tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
             )
         )
 
@@ -216,9 +219,162 @@ def send_fcm_notification(
             "error": f"Sender ID mismatch: {se}"
         }
     except Exception as exc:
+        err_str = str(exc)
+        if "not found" in err_str.lower() or "unregistered" in err_str.lower() or "registration-token-not-registered" in err_str.lower():
+            logger.warning(f"[FCM Service] Stale token identified from error response: {token[:15]}... - {err_str}")
+            return {
+                "status": "unregistered",
+                "message_id": None,
+                "error": err_str
+            }
         logger.error(f"[FCM Service] FCM delivery failure: {exc}")
         return {
             "status": "failed",
             "message_id": None,
             "error": str(exc)
+        }
+
+
+def send_multicast_fcm_notification(
+    tokens: List[str],
+    title: str,
+    body: str,
+    data: Optional[Dict[str, str]] = None,
+    priority: str = "HIGH",
+    category: str = "Irrigation"
+) -> Dict[str, Any]:
+    """
+    Send an intelligent push notification to multiple device tokens (multicast).
+    Provides structured outcome metrics and extracts invalid/unregistered tokens
+    so calling services can automatically mark them inactive in the database.
+    """
+    if not _firebase_initialized:
+        initialize_firebase()
+
+    valid_tokens = [t.strip() for t in tokens if t and t.strip()]
+    if not valid_tokens:
+        return {
+            "status": "failed",
+            "total_tokens": 0,
+            "success_count": 0,
+            "failure_count": 0,
+            "unregistered_tokens": [],
+            "error": "No valid device registration tokens provided",
+            "responses": []
+        }
+
+    # Map category and priority to specific Android notification channel
+    if priority == "CRITICAL" or category in ["Critical", "SevereWeather"]:
+        channel_id = "geopulse_critical"
+    else:
+        channel_mapping = {
+            "Irrigation": "geopulse_irrigation",
+            "Weather": "geopulse_weather",
+            "Spraying": "geopulse_weather",
+            "CropHealth": "geopulse_crop_health",
+            "Agronomy": "geopulse_agronomy",
+            "Inspection": "geopulse_agronomy"
+        }
+        channel_id = channel_mapping.get(category, "geopulse_agronomy")
+
+    safe_data = {str(k): str(v) for k, v in (data or {}).items()}
+    safe_data["category"] = category
+    safe_data["priority"] = priority
+    safe_data["click_action"] = "OPEN_NOTIFICATION_CENTER"
+
+    if _is_simulation_mode or not _has_firebase_sdk:
+        responses = []
+        for tok in valid_tokens:
+            sim_id = f"projects/geopulse-farm/messages/sim-{uuid.uuid4().hex[:12]}"
+            responses.append({
+                "token": tok,
+                "status": "simulated",
+                "message_id": sim_id
+            })
+        logger.info(f"[FCM SIMULATION] Multicast push dispatched successfully to {len(valid_tokens)} device tokens.")
+        return {
+            "status": "simulated",
+            "channel_id": channel_id,
+            "total_tokens": len(valid_tokens),
+            "success_count": len(valid_tokens),
+            "failure_count": 0,
+            "unregistered_tokens": [],
+            "responses": responses
+        }
+
+    try:
+        android_config = messaging.AndroidConfig(
+            priority="high" if priority in ["HIGH", "CRITICAL"] else "normal",
+            notification=messaging.AndroidNotification(
+                channel_id=channel_id,
+                icon="ic_stat_geopulse_leaf",
+                color="#2E7D32",
+                sound="default",
+                click_action="OPEN_NOTIFICATION_CENTER",
+                tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
+            )
+        )
+
+        multicast_msg = messaging.MulticastMessage(
+            notification=messaging.Notification(
+                title=title,
+                body=body
+            ),
+            data=safe_data,
+            tokens=valid_tokens,
+            android=android_config
+        )
+
+        if hasattr(messaging, "send_each_for_multicast"):
+            batch_resp = messaging.send_each_for_multicast(multicast_msg)
+        else:
+            batch_resp = messaging.send_multicast(multicast_msg)
+
+        unregistered = []
+        responses = []
+        for idx, resp in enumerate(batch_resp.responses):
+            token = valid_tokens[idx]
+            if resp.success:
+                responses.append({
+                    "token": token,
+                    "status": "sent",
+                    "message_id": resp.message_id
+                })
+            else:
+                exc = resp.exception
+                err_text = str(exc)
+                is_unreg = (
+                    isinstance(exc, (messaging.UnregisteredError, messaging.SenderIdMismatchError))
+                    or "not found" in err_text.lower()
+                    or "unregistered" in err_text.lower()
+                    or "registration-token-not-registered" in err_text.lower()
+                )
+                if is_unreg:
+                    unregistered.append(token)
+                responses.append({
+                    "token": token,
+                    "status": "unregistered" if is_unreg else "failed",
+                    "error": err_text
+                })
+
+        return {
+            "status": "sent" if batch_resp.success_count > 0 else "failed",
+            "channel_id": channel_id,
+            "total_tokens": len(valid_tokens),
+            "success_count": batch_resp.success_count,
+            "failure_count": batch_resp.failure_count,
+            "unregistered_tokens": unregistered,
+            "responses": responses
+        }
+
+    except Exception as exc:
+        logger.error(f"[FCM Service] Multicast delivery failed: {exc}")
+        return {
+            "status": "failed",
+            "total_tokens": len(valid_tokens),
+            "success_count": 0,
+            "failure_count": len(valid_tokens),
+            "unregistered_tokens": [],
+            "error": str(exc),
+            "responses": [{"token": t, "status": "failed", "error": str(exc)} for t in valid_tokens]
         }

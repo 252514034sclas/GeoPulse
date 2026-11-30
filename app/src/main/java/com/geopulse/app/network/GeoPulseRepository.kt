@@ -62,13 +62,18 @@ class GeoPulseRepository(
             id = 0,
             fieldId = fieldId,
             recordedDate = "",
-            ndviValue = 0.0,
-            ndwiValue = 0.0,
-            chlorophyllSpad = 0.0,
-            canopyCoverPct = 0.0,
+            ndviValue = null,
+            ndwiValue = null,
+            chlorophyllSpad = null,
+            canopyCoverPct = null,
             healthStatus = "Data Unavailable",
             laymanAdvice = "Satellite observation is currently unavailable for this parcel. Please ensure live internet connectivity and retry.",
-            disclaimer = "No Live Satellite Data"
+            disclaimer = "No Live Satellite Data",
+            provenance = null,
+            dataType = "UNAVAILABLE",
+            cloudMaskApplied = null,
+            isCached = false,
+            acquisitionTime = null
         )
     }
 
@@ -183,6 +188,14 @@ class GeoPulseRepository(
         try {
             val response = api.getBudgetSummary()
             if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getFieldIntelligence(fieldId: Int): FieldIntelligenceDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getFieldIntelligence(fieldId)
+            if (response.isSuccessful && response.body() != null) return@withContext response.body()
         } catch (_: Exception) {}
         return@withContext null
     }

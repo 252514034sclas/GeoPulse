@@ -30,6 +30,10 @@ class UserLogin(BaseModel):
 class ForgotPasswordRequest(BaseModel):
     email: str
 
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
@@ -115,6 +119,12 @@ class SatelliteRecordSchema(BaseModel):
     layman_advice: str
     is_sample: bool
     disclaimer: str
+    provenance: Optional[str] = None
+    data_type: Optional[str] = None
+    cloud_mask_applied: Optional[bool] = None
+    cloud_cover_pct: Optional[float] = None
+    is_cached: bool = False
+    acquisition_time: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -441,3 +451,48 @@ class NotificationEvaluationResponse(BaseModel):
     notifications_sent_count: int
     notifications: List[NotificationEventSchema] = []
     evaluation_summary: List[str] = []
+
+
+# -------------------------------------------------------------
+# Agricultural Intelligence & Satellite Fallback Schemas
+# -------------------------------------------------------------
+class StandardPredictionMetadata(BaseModel):
+    module: str
+    classification: str
+    confidence_level: str
+    confidence_score: float
+    data_source: str
+    source_timestamp: Optional[str] = None
+    validity_window_hours: int
+    physical_limitations: str
+    last_observation_date: Optional[str] = None
+    observation_age_days: Optional[float] = None
+
+
+class ModulePredictionResponse(BaseModel):
+    module: str
+    classification: str
+    confidence_level: str
+    confidence_score: float
+    data_source: str
+    source_timestamp: Optional[str] = None
+    validity_window_hours: int
+    physical_limitations: str
+    metrics: Dict[str, Any]
+    bilingual: Dict[str, Any]
+
+
+class FieldIntelligenceResponse(BaseModel):
+    status: str
+    field_id: int
+    field_name: str
+    crop_type: str
+    soil_type: str
+    latitude: float
+    longitude: float
+    evaluation_timestamp: str
+    satellite_fallback_status: Dict[str, Any]
+    modules: Dict[str, Any]
+    bilingual_dashboard: Dict[str, Any]
+    guarantees: Dict[str, Any]
+

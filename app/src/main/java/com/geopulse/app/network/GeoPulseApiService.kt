@@ -137,4 +137,13 @@ interface GeoPulseApiService {
         @Query("field_id") fieldId: Int? = null,
         @Query("bypass_quiet_hours") bypassQuiet: Boolean = true
     ): Response<Map<String, Any>>
+
+    // -------------------------------------------------------------
+    // Agricultural Intelligence & Multi-Source Fallback Endpoints
+    // -------------------------------------------------------------
+
+    @GET("api/v1/intelligence/field-status/{field_id}")
+    suspend fun getFieldIntelligence(
+        @Path("field_id") fieldId: Int
+    ): Response<FieldIntelligenceDto>
 }

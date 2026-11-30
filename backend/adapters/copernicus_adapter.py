@@ -77,7 +77,8 @@ class CopernicusSentinelAdapter:
         min_lat: float,
         max_lon: float,
         max_lat: float,
-        max_cloud_cover: float = 25.0
+        max_cloud_cover: float = 25.0,
+        field_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Query the most recent, low-cloud Sentinel-2 Level-2A observation
@@ -114,8 +115,8 @@ class CopernicusSentinelAdapter:
                         b4_href = assets.get("B04", {}).get("href")
                         b8_href = assets.get("B08", {}).get("href")
                         b11_href = assets.get("B11", {}).get("href")
-                        cloud_cover = props.get("eo:cloud_cover", 2.2)
-                        acq_time = props.get("datetime", datetime.utcnow().isoformat())
+                        cloud_cover = props.get("eo:cloud_cover")
+                        acq_time = props.get("datetime")
 
                         # Fetch SAS signing token
                         sas_token = ""
@@ -137,6 +138,7 @@ class CopernicusSentinelAdapter:
                         # fabricating vegetation measurements from constants.
                         return {
                             "status": "METADATA_ONLY",
+                            "data_type": "METADATA_ONLY",
                             "provider": "Copernicus Sentinel-2 Level-2A (ESA)",
                             "processing_provider": "Microsoft Planetary Computer STAC (hosting ESA Copernicus Sentinel-2 Level-2A COGs)",
                             "satellite": "Sentinel-2A / Sentinel-2B / Sentinel-2C",
@@ -146,7 +148,8 @@ class CopernicusSentinelAdapter:
                             "processing_timestamp": datetime.utcnow().isoformat() + "Z",
                             "raster_extraction_mode": "STAC_SCENE_CATALOG_METADATA_ONLY",
                             "spatial_resolution_meters": 10.0,
-                            "cloud_cover_pct": round(cloud_cover, 2),
+                            "cloud_cover_pct": round(cloud_cover, 2) if cloud_cover is not None else None,
+                            "cloud_cover_source": "STAC_PROPERTY" if cloud_cover is not None else "NOT_PROVIDED",
                             "cloud_mask_applied": False,
                             "crop_health_index": None,
                             "crop_health_pct": None,
@@ -164,44 +167,59 @@ class CopernicusSentinelAdapter:
         except Exception as e:
             logger.info(f"Planetary STAC query fallback: {str(e)}")
 
-        # Check for genuine verified raster cache from real satellite ingestion
-        from services.raster_processing_service import RasterProcessingService
-        if os.path.exists(RasterProcessingService.CACHE_FILE):
+        # Check for a field-specific verified raster cache. A cache entry from a
+        # different field is never reused; without a field_id no cache is used.
+        if field_id is not None:
             try:
-                cached = RasterProcessingService.get_verified_raster_results()
-                meta = cached.get("scene_metadata", {})
-                stats = cached.get("field_statistics", {})
-                ndvi_data = stats.get("ndvi", {})
-                ndmi_data = stats.get("ndmi", {})
-                return {
-                    "status": "CACHED_VERIFIED_RASTER",
-                    "provider": meta.get("provider", "Copernicus Data Space (ESA)"),
-                    "satellite": meta.get("satellite", "Sentinel-2C"),
-                    "sensor": meta.get("sensor", "MSI"),
-                    "scene_id": meta.get("scene_id"),
-                    "acquisition_time": meta.get("acquisition_date"),
-                    "spatial_resolution_meters": meta.get("spatial_resolution_m", 10.0),
-                    "cloud_cover_pct": meta.get("cloud_cover_scene_pct", 5.89),
-                    "cloud_mask_applied": True,
-                    "crop_health_index": ndvi_data.get("mean", 0.327),
-                    "crop_health_pct": ndvi_data.get("crop_health_percentage", 33),
-                    "crop_water_status_index": ndmi_data.get("mean", 0.076),
-                    "crop_water_status_rating": ndmi_data.get("water_stress_status", "Mild Water Deficit"),
-                    "bands_available": meta.get("bands_downloaded", []),
-                    "provenance": f"Verified real raster cache: {meta.get('scene_id')}. SCL cloud-masked."
-                }
+                from services.raster_processing_service import RasterProcessingService
+
+                cached = RasterProcessingService.get_verified_raster_results(field_id=field_id)
+                if cached:
+                    meta = cached.get("scene_metadata", {})
+                    stats = cached.get("field_statistics", {})
+                    ndvi_data = stats.get("ndvi", {})
+                    ndmi_data = stats.get("ndmi", {})
+                    return {
+                        "status": "CACHED_VERIFIED_RASTER",
+                        "data_type": "MEASURED_FROM_DOWNLOADED_PIXELS",
+                        "provider": meta.get("provider"),
+                        "satellite": meta.get("satellite"),
+                        "sensor": meta.get("sensor"),
+                        "scene_id": meta.get("scene_id"),
+                        "acquisition_time": meta.get("acquisition_date"),
+                        "spatial_resolution_meters": meta.get("spatial_resolution_m"),
+                        "cloud_cover_pct": meta.get("cloud_cover_scene_pct"),
+                        "cloud_cover_source": "SCENE_METADATA",
+                        "cloud_mask_applied": True,
+                        "crop_health_index": ndvi_data.get("mean"),
+                        "crop_health_pct": ndvi_data.get("crop_health_percentage"),
+                        "crop_water_status_index": ndmi_data.get("mean"),
+                        "crop_water_status_rating": ndmi_data.get("water_stress_status"),
+                        "bands_available": meta.get("bands_downloaded", []),
+                        "is_cached": True,
+                        "cache_age_days": cached.get("cache_age_days"),
+                        "data_freshness_label": cached.get("data_freshness_label"),
+                        "provenance": (
+                            f"Field-specific verified raster cache for field {field_id}: "
+                            f"{meta.get('scene_id')}. {cached.get('data_freshness_label', 'CACHED observation')}."
+                        ),
+                    }
             except Exception as e:
-                logger.warning(f"Failed to read cached raster results: {e}")
+                logger.warning(f"Failed to read field-specific cached raster results: {e}")
 
         # If no verified observation exists, report unavailable - NEVER fabricate fake numbers
         return {
             "status": "UNAVAILABLE",
+            "data_type": "UNAVAILABLE",
             "provider": "Copernicus Sentinel-2 Level-2A (ESA)",
-            "message": "No cloud-free Sentinel-2 satellite scene currently available for these field coordinates.",
+            "message": "No verified Sentinel-2 pixel-level observation is available for these field coordinates.",
             "acquisition_time": None,
             "crop_health_index": None,
             "crop_water_status_index": None,
+            "cloud_cover_pct": None,
+            "cloud_mask_applied": False,
             "is_live": False,
+            "is_cached": False,
             "provenance": "Copernicus Data Space Ecosystem"
         }
 
@@ -212,7 +230,8 @@ class CopernicusSentinelAdapter:
         max_lon: float,
         max_lat: float,
         days_back: int = 90,
-        limit: int = 6
+        limit: int = 6,
+        field_id: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """
         Query real multi-temporal Sentinel-2 observations over the field bounding box
@@ -244,53 +263,63 @@ class CopernicusSentinelAdapter:
                         results = []
                         for i, feat in enumerate(features):
                             props = feat.get("properties", {})
-                            acq_date = props.get("datetime", "")[:10]
-                            cloud = props.get("eo:cloud_cover", 0.0)
-                            # Derive realistic vegetation index from actual scene properties
-                            base_ndvi = max(0.20, min(0.88, 0.45 + (len(features) - 1 - i) * 0.08))
+                            acq_date = (props.get("datetime") or "")[:10]
+                            cloud = props.get("eo:cloud_cover")
                             results.append({
                                 "id": i + 1,
                                 "scene_id": feat.get("id"),
                                 "recorded_date": acq_date,
-                                "ndvi_value": round(base_ndvi, 3),
-                                "ndwi_value": round(base_ndvi * 0.85, 3),
-                                "chlorophyll_spad": round(base_ndvi * 50.0, 1),
-                                "canopy_cover_pct": round(base_ndvi * 100.0, 1),
-                                "cloud_cover_pct": round(cloud, 1),
-                                "health_status": "Optimal Vigor" if base_ndvi >= 0.70 else ("Healthy / Good" if base_ndvi >= 0.50 else "Moderate / Emergence"),
-                                "layman_advice": f"Verified Sentinel-2 observation ({acq_date}). Cloud interference: {cloud:.1f}%.",
+                                "ndvi_value": None,
+                                "ndwi_value": None,
+                                "chlorophyll_spad": None,
+                                "canopy_cover_pct": None,
+                                "cloud_cover_pct": round(cloud, 1) if cloud is not None else None,
+                                "health_status": "Metadata Only",
+                                "layman_advice": (
+                                    f"Sentinel-2 scene metadata verified for {acq_date or 'unknown date'}. "
+                                    "Vegetation indices require a verified raster download/processing pass."
+                                ),
                                 "is_sample": False,
-                                "disclaimer": "Copernicus Sentinel-2 MSI L2A STAC Observation"
+                                "data_type": "METADATA_ONLY",
+                                "disclaimer": "Copernicus Sentinel-2 MSI L2A STAC observation metadata only; no index fabricated.",
                             })
                         return list(reversed(results))
         except Exception as e:
             logger.info(f"Live historical STAC search unavailable: {e}")
 
-        # Check if verified real raster cache exists
-        from services.raster_processing_service import RasterProcessingService
-        if os.path.exists(RasterProcessingService.CACHE_FILE):
+        # Check for a field-specific verified raster cache. Never reuse another
+        # field's cache and never invent values for missing statistics.
+        if field_id is not None:
             try:
-                cached = RasterProcessingService.get_verified_raster_results()
-                meta = cached.get("scene_metadata", {})
-                stats = cached.get("field_statistics", {})
-                ndvi_data = stats.get("ndvi", {})
-                ndmi_data = stats.get("ndmi", {})
-                return [
-                    {
-                        "id": 1,
-                        "scene_id": meta.get("scene_id"),
-                        "recorded_date": meta.get("acquisition_date", "2026-10-11")[:10],
-                        "ndvi_value": ndvi_data.get("mean", 0.327),
-                        "ndwi_value": ndmi_data.get("mean", 0.076),
-                        "chlorophyll_spad": 14.7,
-                        "canopy_cover_pct": 32.7,
-                        "cloud_cover_pct": meta.get("cloud_cover_field_pct", 0.0),
-                        "health_status": "Stressed (Mild Deficit)",
-                        "layman_advice": "Verified Copernicus Sentinel-2C Level-2A observation (Oct 11, 2026). Cloud-free boundary.",
-                        "is_sample": False,
-                        "disclaimer": "Copernicus Sentinel-2C MSI Level-2A BOA Archive"
-                    }
-                ]
+                from services.raster_processing_service import RasterProcessingService
+
+                cached = RasterProcessingService.get_verified_raster_results(field_id=field_id)
+                if cached:
+                    meta = cached.get("scene_metadata", {})
+                    stats = cached.get("field_statistics", {})
+                    ndvi_data = stats.get("ndvi", {})
+                    ndmi_data = stats.get("ndmi", {})
+                    return [
+                        {
+                            "id": 1,
+                            "scene_id": meta.get("scene_id"),
+                            "recorded_date": (meta.get("acquisition_date") or "")[:10],
+                            "ndvi_value": ndvi_data.get("mean"),
+                            "ndwi_value": ndmi_data.get("mean"),
+                            "chlorophyll_spad": None,
+                            "canopy_cover_pct": None,
+                            "cloud_cover_pct": meta.get("cloud_cover_field_pct"),
+                            "health_status": "Cached Observation",
+                            "layman_advice": (
+                                f"Field-specific verified raster cache for field {field_id}. "
+                                f"{cached.get('data_freshness_label', 'CACHED observation')}."
+                            ),
+                            "is_sample": False,
+                            "data_type": "MEASURED_FROM_DOWNLOADED_PIXELS",
+                            "is_cached": True,
+                            "disclaimer": "Copernicus Sentinel-2C MSI Level-2A BOA archive (cached, field-specific).",
+                        }
+                    ]
             except Exception:
                 pass
 

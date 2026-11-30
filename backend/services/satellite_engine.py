@@ -1,3 +1,4 @@
+import math
 from typing import Dict, Any, List, Optional
 
 def calculate_ndvi(nir: float, red: float) -> float:
@@ -61,6 +62,15 @@ def interpret_ndvi(ndvi: Optional[float]) -> Dict[str, Any]:
 
     try:
         ndvi_val = float(ndvi)
+        if math.isnan(ndvi_val) or math.isinf(ndvi_val):
+            return {
+                "status": "No Satellite Observation",
+                "health_tier": "Unavailable",
+                "canopy_cover_pct": None,
+                "chlorophyll_spad": None,
+                "advice": "Satellite observation contains invalid spectral values (NaN/Inf). Hydrological FAO-56 balance is active.",
+                "action_required": False
+            }
     except (ValueError, TypeError):
         return {
             "status": "Invalid Observation",
@@ -133,6 +143,14 @@ def interpret_ndwi(ndwi: Optional[float]) -> Dict[str, Any]:
         }
     try:
         ndwi_val = float(ndwi)
+        if math.isnan(ndwi_val) or math.isinf(ndwi_val):
+            return {
+                "moisture_pct": None,
+                "canopy_hydration_pct": None,
+                "rating": "Unavailable",
+                "advice": "Canopy water absorption data contains invalid spectral values (NaN/Inf).",
+                "scientific_note": "Invalid SWIR observation value."
+            }
     except (ValueError, TypeError):
         return {
             "moisture_pct": None,
@@ -188,6 +206,12 @@ def interpret_ndre(ndre: Optional[float]) -> Dict[str, Any]:
         }
     try:
         ndre_val = float(ndre)
+        if math.isnan(ndre_val) or math.isinf(ndre_val):
+            return {
+                "status": "Unavailable",
+                "nitrogen_status": "Unknown",
+                "advice": "Red Edge canopy observation contains invalid spectral values (NaN/Inf)."
+            }
     except (ValueError, TypeError):
         return {
             "status": "Unavailable",

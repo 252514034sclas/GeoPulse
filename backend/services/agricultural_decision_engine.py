@@ -470,8 +470,6 @@ class AgriculturalDecisionEngine:
 
         return candidate_alerts
 
-        return candidate_alerts
-
     @classmethod
     def _evaluate_crop_stage(
         cls,

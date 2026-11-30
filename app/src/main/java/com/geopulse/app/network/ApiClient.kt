@@ -1,5 +1,6 @@
 package com.geopulse.app.network
 
+import com.geopulse.app.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -12,8 +13,8 @@ object ApiClient {
     private const val PREFS_NETWORK = "geopulse_network_config"
     private const val KEY_BASE_URL = "configured_base_url"
 
-    // Default to local development bridge; persists configured production HTTPS URLs
-    var baseUrl: String = DEFAULT_DEV_LOOPBACK
+    // Release builds must never default to a loopback/cleartext host.
+    var baseUrl: String = if (BuildConfig.DEBUG) DEFAULT_DEV_LOOPBACK else DEFAULT_PRODUCTION_URL
         set(value) {
             field = if (value.endsWith("/")) value else "$value/"
             retrofitInstance = null
@@ -28,7 +29,7 @@ object ApiClient {
         try {
             val prefs = context.getSharedPreferences(PREFS_NETWORK, android.content.Context.MODE_PRIVATE)
             val saved = prefs.getString(KEY_BASE_URL, null)
-            if (!saved.isNullOrBlank()) {
+            if (!saved.isNullOrBlank() && (BuildConfig.DEBUG || saved.startsWith("https://"))) {
                 baseUrl = saved
             }
         } catch (_: Exception) {}
@@ -37,15 +38,28 @@ object ApiClient {
         } catch (_: Exception) {}
     }
 
-    fun setAndPersistBaseUrl(context: android.content.Context, url: String) {
+    /**
+     * Persist a user-supplied API base URL.
+     *
+     * Debug builds accept http:// loopback/LAN hosts. Release builds accept only
+     * HTTPS and fail explicitly (return false) for any cleartext URL, so a
+     * release APK cannot be pointed at an insecure backend.
+     */
+    fun setAndPersistBaseUrl(context: android.content.Context, url: String): Boolean {
         val trimmed = url.trim()
-        if (trimmed.isEmpty()) return
-        val formattedUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            if (trimmed.endsWith("/")) trimmed else "$trimmed/"
-        } else {
-            val withHttp = "http://$trimmed"
-            if (withHttp.endsWith("/")) withHttp else "$withHttp/"
+        if (trimmed.isEmpty()) return false
+
+        val withScheme = when {
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            BuildConfig.DEBUG -> "http://$trimmed"
+            else -> "https://$trimmed"
         }
+        val formattedUrl = if (withScheme.endsWith("/")) withScheme else "$withScheme/"
+
+        if (!BuildConfig.DEBUG && !formattedUrl.startsWith("https://")) {
+            return false
+        }
+
         baseUrl = formattedUrl
         appContext = context.applicationContext
         try {
@@ -54,6 +68,7 @@ object ApiClient {
                 .putString(KEY_BASE_URL, formattedUrl)
                 .apply()
         } catch (_: Exception) {}
+        return true
     }
 
     @Volatile

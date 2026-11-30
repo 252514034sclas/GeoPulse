@@ -27,8 +27,9 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         const val PREFS_FCM = "geopulse_fcm_prefs"
         const val KEY_FCM_TOKEN = "fcm_device_token"
 
-        const val CHANNEL_IRRIGATION = "geopulse_irrigation"
+        const val CHANNEL_CRITICAL = "geopulse_critical"
         const val CHANNEL_WEATHER = "geopulse_weather"
+        const val CHANNEL_IRRIGATION = "geopulse_irrigation"
         const val CHANNEL_CROP_HEALTH = "geopulse_crop_health"
         const val CHANNEL_AGRONOMY = "geopulse_agronomy"
 
@@ -77,43 +78,55 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-                val irrigationChannel = NotificationChannel(
-                    CHANNEL_IRRIGATION,
-                    "Irrigation Advisories",
+                val criticalChannel = NotificationChannel(
+                    CHANNEL_CRITICAL,
+                    "Critical Farm Alerts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "FAO-56 Soil Moisture & Water Balance Irrigation Alerts"
+                    description = "Severe weather warnings, heatwave, storm, high winds and emergency agricultural alerts"
                     enableVibration(true)
+                    enableLights(true)
+                    lightColor = android.graphics.Color.RED
                 }
 
                 val weatherChannel = NotificationChannel(
                     CHANNEL_WEATHER,
-                    "Weather & Spray Warnings",
+                    "Weather Alerts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Rain forecasts, high wind squalls, spray windows & severe weather warnings"
+                    description = "Rain forecasts, wind squalls, spray safety windows & microclimate warnings"
+                    enableVibration(true)
+                }
+
+                val irrigationChannel = NotificationChannel(
+                    CHANNEL_IRRIGATION,
+                    "Irrigation Reminders",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "FAO-56 Soil Moisture & Water Balance Irrigation Recommendations"
                     enableVibration(true)
                 }
 
                 val cropHealthChannel = NotificationChannel(
                     CHANNEL_CROP_HEALTH,
-                    "Crop Health & Satellite Alerts",
+                    "Crop Health Updates",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Copernicus Sentinel-2 NDVI vigor alerts & canopy decline notifications"
+                    description = "Copernicus Sentinel-2 NDVI canopy vigor and vegetation stress updates"
                 }
 
                 val agronomyChannel = NotificationChannel(
                     CHANNEL_AGRONOMY,
-                    "Farm Management & Tasks",
+                    "Farming Activity Reminders",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Phenological crop stage, split fertilizer & field inspection reminders"
+                    description = "Phenological crop stage, split fertilizer & scheduled field inspection tasks"
                 }
 
                 notificationManager.createNotificationChannels(listOf(
-                    irrigationChannel,
+                    criticalChannel,
                     weatherChannel,
+                    irrigationChannel,
                     cropHealthChannel,
                     agronomyChannel
                 ))
@@ -137,13 +150,25 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         Log.i(TAG, "FCM Push notification received from: ${remoteMessage.from}")
 
         val data = remoteMessage.data
-        val title = remoteMessage.notification?.title
-            ?: data["title"]
-            ?: "GeoPulse Farm Advisory"
+        val isTamil = UserSession.getLanguage(applicationContext) == "ta"
 
-        val body = remoteMessage.notification?.body
-            ?: data["message"]
-            ?: "New agricultural field advisory received."
+        val title = if (isTamil && !data["title_ta"].isNullOrBlank()) {
+            data["title_ta"]!!
+        } else {
+            data["title_en"]?.takeIf { it.isNotBlank() }
+                ?: remoteMessage.notification?.title
+                ?: data["title"]
+                ?: if (isTamil) "GeoPulse வேளாண் ஆலோசனை" else "GeoPulse Farm Advisory"
+        }
+
+        val body = if (isTamil && !data["message_ta"].isNullOrBlank()) {
+            data["message_ta"]!!
+        } else {
+            data["message_en"]?.takeIf { it.isNotBlank() }
+                ?: remoteMessage.notification?.body
+                ?: data["message"]
+                ?: if (isTamil) "புதிய வயல் மேலாண்மை தகவல் பெறப்பட்டது." else "New agricultural field advisory received."
+        }
 
         val category = data["category"] ?: "Agronomy"
         val priority = data["priority"] ?: "HIGH"
@@ -161,14 +186,18 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             priority = priority,
             category = category,
             fieldId = fieldId,
+            fieldName = data["field_name"],
             actionNeeded = data["action_needed"],
-            inputQuantity = data["input_quantity"]
+            recommendedDatetime = data["recommended_datetime"],
+            inputQuantity = data["input_quantity"],
+            reason = data["reason"],
+            confidence = data["confidence"]
         )
 
-        // Store notification in repository for in-app display
+        // Store notification in repository for in-app display & alert center
         NotificationRepository.addNotification(geoNotif)
 
-        // Display system notification
+        // Display system status bar notification
         displaySystemNotification(
             notificationId = notifId,
             title = title,
@@ -187,10 +216,18 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         fieldId: Int?,
         priority: String
     ) {
-        val channelId = when (category) {
-            "Irrigation" -> CHANNEL_IRRIGATION
-            "Weather", "Spraying", "SevereWeather", "HeatWave", "WindAlert" -> CHANNEL_WEATHER
-            "CropHealth" -> CHANNEL_CROP_HEALTH
+        val channelId = when {
+            priority.equals("CRITICAL", ignoreCase = true) ||
+            category.equals("Critical", ignoreCase = true) ||
+            category.equals("SevereWeather", ignoreCase = true) -> CHANNEL_CRITICAL
+            category.equals("Weather", ignoreCase = true) ||
+            category.equals("Spraying", ignoreCase = true) ||
+            category.equals("WindAlert", ignoreCase = true) ||
+            category.equals("HeatWave", ignoreCase = true) ||
+            category.equals("Thunderstorm", ignoreCase = true) ||
+            category.equals("Flood", ignoreCase = true) -> CHANNEL_WEATHER
+            category.equals("Irrigation", ignoreCase = true) -> CHANNEL_IRRIGATION
+            category.equals("CropHealth", ignoreCase = true) -> CHANNEL_CROP_HEALTH
             else -> CHANNEL_AGRONOMY
         }
 
@@ -202,17 +239,18 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             "soilmoisture", "soil_moisture" -> "Screen12Activity"
             "spraying", "spray_safety" -> "Screen14Activity"
             "sowing", "cropstage", "crop_stage", "agronomy" -> "Screen18Activity"
-            "severeweather", "severe_weather", "heatwave", "wind", "windalert", "warning", "weather" -> "Screen28Activity"
+            "severeweather", "severe_weather", "critical", "heatwave", "wind", "windalert", "warning", "weather" -> "Screen28Activity"
             else -> if (fieldId != null) "Screen13Activity" else "Screen28Activity"
         }
 
-        // Tap deep link intent
+        // Tap deep link intent with single-top flags to prevent duplicate activity stacks
         val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("TARGET_SCREEN", targetScreen)
             putExtra("FIELD_ID", fieldId ?: -1)
             putExtra("NOTIFICATION_ID", notificationId)
             putExtra("NOTIFICATION_CATEGORY", category)
+            putExtra("NOTIFICATION_PRIORITY", priority)
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -222,6 +260,9 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isHighPriority = priority.equals("HIGH", ignoreCase = true) || priority.equals("CRITICAL", ignoreCase = true)
+        val defaultSoundUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -230,8 +271,10 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             .setColor(0xFF2E7D32.toInt())
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .setSound(defaultSoundUri)
+            .setVibrate(longArrayOf(0, 300, 200, 300))
             .setPriority(
-                if (priority in listOf("HIGH", "CRITICAL")) NotificationCompat.PRIORITY_HIGH
+                if (isHighPriority) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_DEFAULT
             )
 

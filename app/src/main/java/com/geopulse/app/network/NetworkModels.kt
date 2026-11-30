@@ -170,7 +170,13 @@ data class SatelliteRecordDto(
     @SerializedName("canopy_cover_pct") val canopyCoverPct: Double? = null,
     @SerializedName("health_status") val healthStatus: String,
     @SerializedName("layman_advice") val laymanAdvice: String,
-    @SerializedName("disclaimer") val disclaimer: String? = null
+    @SerializedName("disclaimer") val disclaimer: String? = null,
+    @SerializedName("provenance") val provenance: String? = null,
+    @SerializedName("data_type") val dataType: String? = null,
+    @SerializedName("cloud_mask_applied") val cloudMaskApplied: Boolean? = null,
+    @SerializedName("cloud_cover_pct") val cloudCoverPct: Double? = null,
+    @SerializedName("is_cached") val isCached: Boolean = false,
+    @SerializedName("acquisition_time") val acquisitionTime: String? = null
 )
 
 data class SoilMoistureDto(
@@ -360,5 +366,55 @@ data class NotificationPreferenceDto(
     @SerializedName("inspection_enabled") val inspectionEnabled: Boolean = true,
     @SerializedName("min_priority") val minPriority: String = "LOW"
 )
+
+// -------------------------------------------------------------
+// Agricultural Intelligence & Multi-Source Fallback DTOs
+// -------------------------------------------------------------
+data class FieldIntelligenceDto(
+    val status: String,
+    @SerializedName("field_id") val fieldId: Int,
+    @SerializedName("field_name") val fieldName: String,
+    @SerializedName("crop_type") val cropType: String,
+    @SerializedName("soil_type") val soilType: String,
+    val latitude: Double,
+    val longitude: Double,
+    @SerializedName("evaluation_timestamp") val evaluationTimestamp: String,
+    @SerializedName("satellite_fallback_status") val satelliteFallbackStatus: SatelliteFallbackStatusDto,
+    val modules: IntelligenceModulesDto,
+    @SerializedName("bilingual_dashboard") val bilingualDashboard: Map<String, Map<String, String>>?,
+    val guarantees: Map<String, Boolean>?
+)
+
+data class SatelliteFallbackStatusDto(
+    val status: String,
+    val classification: String,
+    val provider: String?,
+    @SerializedName("last_observation_date") val lastObservationDate: String?,
+    @SerializedName("data_age_days") val dataAgeDays: Double?,
+    @SerializedName("active_fallback") val activeFallback: Boolean,
+    @SerializedName("fallback_mechanism") val fallbackMechanism: String
+)
+
+data class IntelligenceModulesDto(
+    @SerializedName("irrigation_demand") val irrigationDemand: ModulePredictionDto?,
+    @SerializedName("water_stress_risk") val waterStressRisk: ModulePredictionDto?,
+    @SerializedName("crop_growth_stage") val cropGrowthStage: ModulePredictionDto?,
+    @SerializedName("spraying_suitability") val sprayingSuitability: ModulePredictionDto?,
+    @SerializedName("vegetation_trend") val vegetationTrend: ModulePredictionDto?
+)
+
+data class ModulePredictionDto(
+    val module: String,
+    val classification: String,
+    @SerializedName("confidence_level") val confidenceLevel: String,
+    @SerializedName("confidence_score") val confidenceScore: Double,
+    @SerializedName("data_source") val dataSource: String,
+    @SerializedName("source_timestamp") val sourceTimestamp: String?,
+    @SerializedName("validity_window_hours") val validityWindowHours: Int,
+    @SerializedName("physical_limitations") val physicalLimitations: String,
+    val metrics: Map<String, Any?>?,
+    val bilingual: Map<String, Map<String, Any?>>?
+)
+
 
 

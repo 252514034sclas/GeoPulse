@@ -3,6 +3,7 @@ import hmac
 import os
 import json
 import base64
+import logging
 import time
 from typing import Optional
 from fastapi import Depends, HTTPException, status
@@ -12,9 +13,57 @@ from sqlalchemy.orm import Session
 import models
 from database import get_db
 
-SECRET_KEY = os.getenv("SECRET_KEY", "geopulse_agricultural_intelligence_secret_key_2026")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_SECONDS = 60 * 60 * 24 * 7  # 7 days
+logger = logging.getLogger("geopulse.auth")
+
+_INSECURE_SECRET_DEFAULTS = {
+    "geopulse_agricultural_intelligence_secret_key_2026",
+    "geopulse_agricultural_intelligence_secret_key_change_in_production_2026",
+}
+_MIN_SECRET_LENGTH = 16
+_MAX_TOKEN_LIFETIME_SECONDS = 60 * 60 * 24 * 30  # 30 days
+
+
+def get_secret_key() -> str:
+    """Return a configured SECRET_KEY or fail safely (never use a silent default)."""
+    key = os.getenv("SECRET_KEY", "").strip()
+    if not key:
+        raise RuntimeError(
+            "SECRET_KEY is not configured. Set a strong SECRET_KEY in backend/.env "
+            "or the process environment before starting the API."
+        )
+    if len(key) < _MIN_SECRET_LENGTH:
+        raise RuntimeError(f"SECRET_KEY is too short; use at least {_MIN_SECRET_LENGTH} characters.")
+    if key in _INSECURE_SECRET_DEFAULTS:
+        logger.warning(
+            "SECRET_KEY matches a known development placeholder. Rotate it before production deployment."
+        )
+    return key
+
+
+def validate_secret_configuration() -> None:
+    """Called at startup so a missing SECRET_KEY fails the process safely."""
+    get_secret_key()
+
+
+ALGORITHM = os.getenv("ALGORITHM", "HS256").strip().upper()
+if ALGORITHM != "HS256":
+    raise RuntimeError("Only HS256 is supported by the built-in HMAC JWT implementation.")
+
+
+def _load_token_expiry_seconds() -> int:
+    raw = os.getenv("ACCESS_TOKEN_EXPIRE_SECONDS", str(60 * 60 * 24 * 7))
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("ACCESS_TOKEN_EXPIRE_SECONDS must be an integer.") from exc
+    if value <= 0 or value > _MAX_TOKEN_LIFETIME_SECONDS:
+        raise RuntimeError(
+            f"ACCESS_TOKEN_EXPIRE_SECONDS must be between 1 and {_MAX_TOKEN_LIFETIME_SECONDS} seconds."
+        )
+    return value
+
+
+ACCESS_TOKEN_EXPIRE_SECONDS = _load_token_expiry_seconds()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -84,7 +133,7 @@ def create_access_token(data: dict, expires_delta_seconds: Optional[int] = None)
     header_b64 = base64url_encode(json.dumps(header).encode('utf-8'))
     payload_b64 = base64url_encode(json.dumps(to_encode).encode('utf-8'))
     signing_input = f"{header_b64}.{payload_b64}".encode('utf-8')
-    signature = hmac.new(SECRET_KEY.encode('utf-8'), signing_input, hashlib.sha256).digest()
+    signature = hmac.new(get_secret_key().encode('utf-8'), signing_input, hashlib.sha256).digest()
     sig_b64 = base64url_encode(signature)
 
     return f"{header_b64}.{payload_b64}.{sig_b64}"
@@ -97,7 +146,7 @@ def decode_access_token(token: str) -> Optional[dict]:
             return None
         header_b64, payload_b64, sig_b64 = parts
         signing_input = f"{header_b64}.{payload_b64}".encode('utf-8')
-        expected_sig = hmac.new(SECRET_KEY.encode('utf-8'), signing_input, hashlib.sha256).digest()
+        expected_sig = hmac.new(get_secret_key().encode('utf-8'), signing_input, hashlib.sha256).digest()
         provided_sig = base64url_decode(sig_b64)
 
         if not hmac.compare_digest(expected_sig, provided_sig):
