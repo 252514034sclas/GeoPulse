@@ -1079,7 +1079,7 @@ private fun QuickActionsSection(
     val secondaryTools = remember {
         listOf(
             HubTileItem("Yield Predictor", "35 Q/ac (+8.4%)", Icons.Default.Assessment, colors.lime, Screen16Activity::class.java),
-            HubTileItem("GPS Boundary", "12.5 ha Verified", Icons.Default.Place, colors.amber, Screen17Activity::class.java),
+            HubTileItem("GPS Boundary", "Verify Perimeter", Icons.Default.Place, colors.amber, Screen17Activity::class.java),
             HubTileItem("Crop Calendar", "Tasseling (Day 48)", Icons.Default.CalendarToday, colors.blue, Screen18Activity::class.java),
             HubTileItem("Field Plowing", "Workable soil", Icons.Default.Agriculture, colors.amber, Screen19Activity::class.java),
             HubTileItem("Farm Budget", "+₹23.5k/ac profit", Icons.Default.AttachMoney, colors.emerald, Screen22Activity::class.java),

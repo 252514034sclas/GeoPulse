@@ -1986,75 +1986,129 @@ fun YieldEstimatorModule() {
 
 
 @Composable
-
 fun FieldBoundaryModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
 
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+    var isLoadingFields by remember { mutableStateOf(true) }
 
-        Column(modifier = Modifier.padding(18.dp)) {
-
-            Text("Verified Land Parcel & GPS Perimeter", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text("GPS perimeter delineation and accurate acreage calculation for your fields.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-
-
-            Surface(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = RoundedCornerShape(12.dp),
-
-                color = MaterialTheme.colorScheme.surfaceVariant,
-
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(12.dp)) {
-
-                    Text("Field 1: 12.5 Hectares (30.8 Acres)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-
-                        "Perimeter: 1,840 meters · 4 GPS boundary vertices verified against Sentinel-2 satellite grid. Ready for input dosage calculations.",
-
-                        fontSize = 12.sp,
-
-                        color = MaterialTheme.colorScheme.onSurface,
-
-                        lineHeight = 17.sp
-
-                    )
-
-                }
-
-            }
-
-
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-
-                MetricChip("Hectares", "12.5 ha", Modifier.weight(1f))
-
-                MetricChip("Acres", "30.8 ac", Modifier.weight(1f))
-
-                MetricChip("Boundary", "Verified", Modifier.weight(1f))
-
-            }
-
+    LaunchedEffect(Unit) {
+        try {
+            isLoadingFields = true
+            val fetched = repo.getFields()
+            fields = fetched
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingFields = false
         }
-
     }
 
+    if (isLoadingFields) {
+        Card(
+            modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else if (fields.isEmpty() || selectedField == null) {
+        EmptyFieldStateCard(
+            title = if (isTa) "வயல் எல்லை & பரப்பளவு" else "Verified Land Parcel & GPS Perimeter",
+            message = if (isTa) "பதிவுசெய்யப்பட்ட வயல் எல்லைகள் எதுவும் இல்லை. பரப்பளவு மற்றும் சுற்றளவைக் கணக்கிட வரைபடத்தில் வயல் எல்லையை வரையவும்."
+                     else "No registered agricultural fields found. Draw your parcel boundary in the Fields tab to calculate GPS perimeter and verified area.",
+            onActionClick = {
+                context.startActivity(Intent(context, Screen7Activity::class.java))
+            }
+        )
+    } else {
+        val activeField = selectedField!!
+        val summary = remember(fields, activeField.id) {
+            com.geopulse.app.map.FieldBoundarySummarizer.summarize(fields, activeField.id)
+        }
+        val haText = String.format(java.util.Locale.US, "%.1f", summary.areaHectares)
+        val acText = String.format(java.util.Locale.US, "%.1f", summary.areaAcres)
+        val perimeterText = if (summary.hasPolygonBoundary) {
+            String.format(java.util.Locale.US, "%,.0f", summary.perimeterMeters)
+        } else {
+            null
+        }
+
+        Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                FieldSelectorHeader(
+                    fields = fields,
+                    selectedField = activeField,
+                    onFieldSelected = { newField ->
+                        selectedField = newField
+                        UserSession.setSelectedFieldId(context, newField.id)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = if (isTa) "சரிபார்க்கப்பட்ட நில எல்லை & பரப்பளவு" else "Verified Land Parcel & GPS Perimeter",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isTa) "பயிர்: ${activeField.cropType} · நிலை: ${activeField.status}" else "Crop: ${activeField.cropType} · Status: ${activeField.status}",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = if (isTa) "${activeField.name}: $haText ஹெக்டேர் ($acText ஏக்கர்)" else "${activeField.name}: $haText Hectares ($acText Acres)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = LimeAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val detailsText = if (perimeterText != null) {
+                            if (isTa) "சுற்றளவு: $perimeterText மீட்டர் · ${summary.vertexCount} GPS எல்லைப் புள்ளிகள் பதிவு செய்யப்பட்டுள்ளன. மையம்: ${String.format(java.util.Locale.US, "%.4f, %.4f", activeField.latitude, activeField.longitude)}."
+                            else "Perimeter: $perimeterText meters · ${summary.vertexCount} GPS boundary vertices verified in GeoPulse database. Centroid: ${String.format(java.util.Locale.US, "%.4f, %.4f", activeField.latitude, activeField.longitude)}."
+                        } else {
+                            if (isTa) "மையப் புள்ளி மட்டும் பதிவு செய்யப்பட்டுள்ளது (${String.format(java.util.Locale.US, "%.4f, %.4f", activeField.latitude, activeField.longitude)}). சுற்றளவைப் பெற வயல் எல்லைப் பலகோணத்தை வரையவும்."
+                            else "No polygon boundary saved yet (centroid: ${String.format(java.util.Locale.US, "%.4f, %.4f", activeField.latitude, activeField.longitude)}). Trace parcel vertices in the Fields tab to compute perimeter."
+                        }
+                        Text(
+                            text = detailsText,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricChip(if (isTa) "ஹெக்டேர்" else "Hectares", "$haText ha", Modifier.weight(1f))
+                    MetricChip(if (isTa) "ஏக்கர்" else "Acres", "$acText ac", Modifier.weight(1f))
+                    val boundaryChip = if (summary.hasPolygonBoundary) {
+                        "${summary.vertexCount} pts"
+                    } else {
+                        if (isTa) "புள்ளி மட்டும்" else "Centroid"
+                    }
+                    MetricChip(if (isTa) "எல்லை" else "Boundary", boundaryChip, Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 
@@ -2598,65 +2652,115 @@ fun MyFieldsModule() {
 
 fun SatelliteHistoryModule() {
 
+    val context = LocalContext.current
+
+    val repo = remember { GeoPulseRepository() }
+
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+
+    var satRecord by remember { mutableStateOf<SatelliteRecordDto?>(null) }
+
+    var isLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+
+        try {
+
+            val fetched = repo.getFields()
+
+            fields = fetched
+
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+
+        } catch (_: Exception) {
+
+        } finally {
+
+            isLoading = false
+
+        }
+
+    }
+
+    LaunchedEffect(selectedField?.id) {
+
+        val field = selectedField
+
+        satRecord = if (field != null) repo.getSatelliteHealth(field.id) else null
+
+    }
+
     Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
 
         Column(modifier = Modifier.padding(18.dp)) {
 
-            Text("Satellite Growth History (30-Day Trend)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text("Satellite Observation Record", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Text("Review optical satellite greenness comparisons over the crop season (Sentinel-2 10m MSI). (Note: Optical NDVI measures canopy chlorophyll absorption, not soil chemical fertility).", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Verified optical NDVI from Copernicus Sentinel-2 or ISRO Bhoonidhi. A multi-date trend requires several cloud-free passes; values are never interpolated or invented.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            when {
 
+                isLoading -> {
 
-            Surface(
+                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
 
-                modifier = Modifier.fillMaxWidth(),
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary)
 
-                shape = RoundedCornerShape(12.dp),
-
-                color = MaterialTheme.colorScheme.surfaceVariant,
-
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(12.dp)) {
-
-                    Text("Steady Growth: Canopy Expanded +56%", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-
-                        "Week 1 (Day 15): Emergence (Greenness 28%)\nWeek 4 (Day 35): Rapid Canopy Spread (Greenness 62%)\nToday (Day 52): Peak Vigor & Flowering (Crop Health 84% Optimal)",
-
-                        fontSize = 12.sp,
-
-                        color = MaterialTheme.colorScheme.onSurface,
-
-                        lineHeight = 18.sp
-
-                    )
+                    }
 
                 }
 
-            }
+                selectedField == null -> {
 
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
 
+                        Text("No registered field. Draw a parcel boundary to retrieve satellite observations.", modifier = Modifier.padding(12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            Spacer(modifier = Modifier.height(14.dp))
+                    }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                }
 
-                MetricChip("30-Day Gain", "+56%", Modifier.weight(1f))
+                else -> {
 
-                MetricChip("Canopy Cover", "88%", Modifier.weight(1f))
+                    val record = satRecord
 
-                MetricChip("Growth Trend", "Optimal", Modifier.weight(1f))
+                    val ndvi = record?.ndviValue
+
+                    val dateText = record?.recordedDate?.takeIf { it.isNotBlank() } ?: record?.acquisitionTime ?: "Date unavailable"
+
+                    val dataType = record?.dataType ?: "UNAVAILABLE"
+
+                    val provenance = record?.provenance ?: record?.disclaimer ?: "Unknown provider"
+
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
+
+                        Column(modifier = Modifier.padding(12.dp)) {
+
+                            Text(if (ndvi != null) "Measured canopy NDVI: ${String.format(java.util.Locale.US, "%.2f", ndvi)}" else "No verified NDVI observation", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = if (ndvi != null) LimeAccent else MaterialTheme.colorScheme.error)
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text("Observation date: $dateText\nData type: $dataType\nProvenance: $provenance", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text(record?.laymanAdvice ?: "Satellite observation is currently unavailable for this parcel.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface)
+
+                        }
+
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text("This record reflects the latest available pass and is not a continuous live feed. A 30-day growth trend is shown only when multiple verified observations exist.", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                }
 
             }
 

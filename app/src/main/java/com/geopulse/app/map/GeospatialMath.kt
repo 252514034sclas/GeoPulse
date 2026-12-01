@@ -108,4 +108,101 @@ object GeospatialMath {
             null
         }
     }
+
+    /**
+     * Computes closed polygon perimeter in meters using the spherical Haversine formula.
+     * Returns 0.0 when fewer than 3 vertices are present.
+     */
+    fun calculatePerimeterMeters(points: List<LatLng>): Double {
+        if (points.size < 3) return 0.0
+        val distinct = if (points.size > 1 &&
+            abs(points.first().latitude - points.last().latitude) < 1e-7 &&
+            abs(points.first().longitude - points.last().longitude) < 1e-7
+        ) {
+            points.dropLast(1)
+        } else {
+            points
+        }
+        if (distinct.size < 3) return 0.0
+
+        val earthRadiusM = 6371008.8
+        var perimeterM = 0.0
+        for (i in distinct.indices) {
+            val a = distinct[i]
+            val b = distinct[(i + 1) % distinct.size]
+            val dLat = Math.toRadians(b.latitude - a.latitude)
+            val dLon = Math.toRadians(b.longitude - a.longitude)
+            val sinLat = sin(dLat / 2.0)
+            val sinLon = sin(dLon / 2.0)
+            val h = sinLat * sinLat +
+                cos(Math.toRadians(a.latitude)) * cos(Math.toRadians(b.latitude)) * sinLon * sinLon
+            val c = 2.0 * atan2(sqrt(h), sqrt((1.0 - h).coerceAtLeast(0.0)))
+            perimeterM += earthRadiusM * c
+        }
+        return round(perimeterM * 10.0) / 10.0
+    }
+}
+
+data class FieldBoundarySummary(
+    val hasFields: Boolean,
+    val fieldCount: Int,
+    val fieldId: Int?,
+    val fieldName: String?,
+    val cropType: String?,
+    val areaAcres: Double,
+    val areaHectares: Double,
+    val vertexCount: Int,
+    val perimeterMeters: Double,
+    val hasPolygonBoundary: Boolean
+)
+
+object FieldBoundarySummarizer {
+    /**
+     * Selects the active parcel (preserving valid selection across multi-field accounts)
+     * and computes real area, vertex count, and perimeter without fabricating defaults.
+     */
+    fun summarize(
+        fields: List<com.geopulse.app.network.FieldDto>,
+        requestedFieldId: Int?
+    ): FieldBoundarySummary {
+        if (fields.isEmpty()) {
+            return FieldBoundarySummary(
+                hasFields = false,
+                fieldCount = 0,
+                fieldId = null,
+                fieldName = null,
+                cropType = null,
+                areaAcres = 0.0,
+                areaHectares = 0.0,
+                vertexCount = 0,
+                perimeterMeters = 0.0,
+                hasPolygonBoundary = false
+            )
+        }
+        val selected = fields.firstOrNull { it.id == requestedFieldId } ?: fields.first()
+        val parsed = selected.boundary?.let { GeospatialMath.parseWktToLatLngList(it) } ?: emptyList()
+        val distinctVertices = if (parsed.size > 1 &&
+            abs(parsed.first().latitude - parsed.last().latitude) < 1e-7 &&
+            abs(parsed.first().longitude - parsed.last().longitude) < 1e-7
+        ) {
+            parsed.size - 1
+        } else {
+            parsed.size
+        }
+        val hasPolygon = distinctVertices >= 3
+        val perimeterM = if (hasPolygon) GeospatialMath.calculatePerimeterMeters(parsed) else 0.0
+        val areaHa = selected.areaAcres / 2.47105
+        return FieldBoundarySummary(
+            hasFields = true,
+            fieldCount = fields.size,
+            fieldId = selected.id,
+            fieldName = selected.name,
+            cropType = selected.cropType,
+            areaAcres = selected.areaAcres,
+            areaHectares = areaHa,
+            vertexCount = distinctVertices,
+            perimeterMeters = perimeterM,
+            hasPolygonBoundary = hasPolygon
+        )
+    }
 }

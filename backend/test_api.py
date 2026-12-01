@@ -203,7 +203,7 @@ def test_full_api():
         assert res.json()["total_collections"] >= 4
         print(f"[PASS] GET /api/v1/satellite/bhoonidhi/collections -> PASS, collections: {res.json()['total_collections']}")
 
-        res = client.post("/api/v1/satellite/bhoonidhi/search?min_lon=79.12&min_lat=10.77&max_lon=79.15&max_lat=10.80")
+        res = client.post("/api/v1/satellite/bhoonidhi/search?min_lon=79.12&min_lat=10.77&max_lon=79.15&max_lat=10.80", headers=auth_headers)
         assert res.status_code == 200
         assert res.json()["products_count"] >= 1
         print(f"[PASS] POST /api/v1/satellite/bhoonidhi/search -> PASS, products: {res.json()['products_count']}")

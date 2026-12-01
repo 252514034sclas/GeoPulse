@@ -72,7 +72,9 @@ By default, `.env.example` is pre-configured with safe development defaults and 
 
 | Variable Name | Required? | Example Value | Description |
 |---|:---:|---|---|
-| `WEATHER_API_KEY` | Optional | `None` (Free tier) | Optional commercial key for [open-meteo.com](https://open-meteo.com/). Open-Meteo is free up to 10,000 calls/day without a key. |
+| `WEATHER_API_KEY` | Not used | *(empty)* | **Not required and not sent.** GeoPulse calls the keyless Open-Meteo forecast and archive endpoints. Keep empty unless a custom proxy requires a key. |
+| `OPEN_METEO_BASE_URL` | Optional | `https://api.open-meteo.com/v1/forecast` | Override only for a self-hosted/commercial proxy. |
+| `OPEN_METEO_ARCHIVE_URL` | Optional | `https://archive-api.open-meteo.com/v1/archive` | Historical (ERA5 reanalysis) endpoint override. |
 | `IMD_API_KEY` | Optional | `your_imd_api_key` | Optional key for India Meteorological Department portal. |
 
 ---

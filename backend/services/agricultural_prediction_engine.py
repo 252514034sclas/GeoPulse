@@ -933,7 +933,7 @@ class AgriculturalPredictionEngine:
         weather_data: Optional[Dict[str, Any]] = None
         try:
             forecast = OpenMeteoAdapter.get_forecast(lat, lon)
-            if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS"]:
+            if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS", "CACHED_PREVIOUS_OBSERVATION"]:
                 weather_data = forecast
         except Exception as exc:
             logger.warning("Live weather query failed for field %s: %s", field_id, exc)

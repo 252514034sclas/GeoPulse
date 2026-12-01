@@ -63,11 +63,11 @@ data class FarmFieldParcel(
     val longitude: Double,
     val boundaryWkt: String,
     val polygonPoints: List<LatLng>,
-    val latestSatelliteDate: String = "2026-10-11",
-    val ndviValue: Double = 0.327,
-    val healthStatus: String = "Stressed",
-    val moisturePct: Double = 34.0,
-    val dataSource: String = "Copernicus Sentinel-2C (10m) · Tile T44PMV"
+    val latestSatelliteDate: String? = null,
+    val ndviValue: Double? = null,
+    val healthStatus: String = "No satellite observation",
+    val moisturePct: Double? = null,
+    val dataSource: String = "Not available"
 )
 
 /**
@@ -195,11 +195,11 @@ fun InteractiveSatelliteFarmMap(
                             longitude = props.longitude,
                             boundaryWkt = wktStr,
                             polygonPoints = pts,
-                            latestSatelliteDate = props.latestSatelliteDate ?: "2026-10-11",
-                            ndviValue = props.ndviValue ?: 0.327,
-                            healthStatus = props.healthStatus ?: "Stressed",
-                            moisturePct = props.moisturePct ?: 34.0,
-                            dataSource = props.disclaimer ?: "Copernicus Sentinel-2C (10m) · Tile T44PMV"
+                            latestSatelliteDate = props.latestSatelliteDate,
+                            ndviValue = props.ndviValue,
+                            healthStatus = props.healthStatus ?: "No satellite observation",
+                            moisturePct = props.moisturePct,
+                            dataSource = props.disclaimer ?: "Not available"
                         )
                     )
                 }
@@ -222,11 +222,11 @@ fun InteractiveSatelliteFarmMap(
                             longitude = f.longitude,
                             boundaryWkt = wktStr,
                             polygonPoints = pts,
-                            latestSatelliteDate = if (f.id == 1) "2026-10-11" else "2026-10-28",
-                            ndviValue = if (f.id == 1) 0.327 else 0.78,
-                            healthStatus = if (f.id == 1) "Stressed" else "Healthy",
-                            moisturePct = if (f.id == 1) 34.0 else 65.0,
-                            dataSource = if (f.id == 1) "Verified Copernicus Sentinel-2C Level-2A" else "Sentinel-2 MSI"
+                            latestSatelliteDate = null,
+                            ndviValue = null,
+                            healthStatus = "No satellite observation",
+                            moisturePct = null,
+                            dataSource = "Not available"
                         )
                     )
                 }
@@ -644,28 +644,46 @@ fun InteractiveSatelliteFarmMap(
                                         fontWeight = FontWeight.Bold
                                     )
                                     // Health Badge
+                                    val hasMeasuredNdvi = field.ndviValue != null
+                                    val isStressed = field.healthStatus.contains("Stressed", ignoreCase = true)
+                                    val badgeColor = when {
+                                        !hasMeasuredNdvi -> Color(0xFF546E7A)
+                                        isStressed -> Color(0xFFD32F2F)
+                                        else -> Color(0xFF388E3C)
+                                    }
+                                    val badgeBorder = when {
+                                        !hasMeasuredNdvi -> Color(0xFF90A4AE)
+                                        isStressed -> Color(0xFFFF5252)
+                                        else -> LimeAccent
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = if (field.healthStatus.contains("Stressed", ignoreCase = true)) Color(0xFFD32F2F).copy(alpha = 0.25f) else Color(0xFF388E3C).copy(alpha = 0.25f),
-                                        border = BorderStroke(0.8.dp, if (field.healthStatus.contains("Stressed", ignoreCase = true)) Color(0xFFFF5252) else LimeAccent)
+                                        color = badgeColor.copy(alpha = 0.25f),
+                                        border = BorderStroke(0.8.dp, badgeBorder)
                                     ) {
                                         Text(
-                                            text = "${String.format(java.util.Locale.US, "%.0f", field.ndviValue * 100)}% · ${field.healthStatus}",
-                                            color = if (field.healthStatus.contains("Stressed", ignoreCase = true)) Color(0xFFFF8A80) else LimeAccent,
+                                            text = field.ndviValue?.let {
+                                                "${String.format(java.util.Locale.US, "%.0f", it * 100)}% · ${field.healthStatus}"
+                                            } ?: field.healthStatus,
+                                            color = if (!hasMeasuredNdvi) Color(0xFFCFD8DC) else if (isStressed) Color(0xFFFF8A80) else LimeAccent,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
+                                val moistureLabel = field.moisturePct?.let {
+                                    "Soil Water: ${String.format(java.util.Locale.US, "%.0f", it)}%"
+                                } ?: "Soil Water: unavailable"
                                 Text(
-                                    text = "${field.cropType} · ${String.format(java.util.Locale.US, "%.1f", field.areaHectares)} ha (${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} ac) · Soil Water: ${String.format(java.util.Locale.US, "%.0f", field.moisturePct)}%",
+                                    text = "${field.cropType} · ${String.format(java.util.Locale.US, "%.1f", field.areaHectares)} ha (${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} ac) · $moistureLabel",
                                     color = Color(0xFFA5D6A7),
                                     fontSize = 10.sp
                                 )
                                 val shortSource = if (field.dataSource.contains("Copernicus", ignoreCase = true)) "ESA Sentinel-2" else field.dataSource
                                 Text(
-                                    text = "🛰️ Pass: ${field.latestSatelliteDate} · $shortSource",
+                                    text = field.latestSatelliteDate?.let { "🛰️ Pass: $it · $shortSource" }
+                                        ?: "🛰️ No verified satellite pass · $shortSource",
                                     color = Color(0xFFB0BEC5),
                                     fontSize = 8.5.sp,
                                     maxLines = 1,

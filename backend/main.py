@@ -707,7 +707,12 @@ def get_field_satellite_moisture(
 
     # Fetch live meteorological & satellite soil moisture for field coordinates
     weather = OpenMeteoAdapter.get_forecast(field.latitude, field.longitude)
-    rootzone_sm = weather.get("soil_moisture_rootzone", 0.28)
+    rootzone_sm = weather.get("soil_moisture_rootzone")
+    if rootzone_sm is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Open-Meteo root-zone soil moisture is temporarily unavailable for this field.",
+        )
     # Accurate Soil Physics Conversion (FAO-56 & USDA NRCS):
     # Convert volumetric water content (m³/m³) to Available Water Capacity (AWC) Percentage
     # Uses parcel-specific soil hydraulic parameters (avoids universal loam assumption)
@@ -831,10 +836,12 @@ def get_current_weather(
     """
     target_field = None
     if field_id is not None:
+        if user is None:
+            raise HTTPException(status_code=401, detail="Authentication required to request field-specific weather.")
         target_field = db.query(models.FieldModel).filter(models.FieldModel.id == field_id).first()
         if not target_field:
             raise HTTPException(status_code=404, detail="Field parcel not found.")
-        if user and target_field.user_id != user.id:
+        if target_field.user_id != user.id:
             raise HTTPException(status_code=403, detail="Forbidden: You do not own this field parcel (anti-IDOR).")
         lat = target_field.latitude
         lon = target_field.longitude
@@ -857,9 +864,38 @@ def get_current_weather(
 
     live_weather = OpenMeteoAdapter.get_forecast(lat, lon)
 
-    # Check if live weather returned an error
-    if live_weather.get("status") == "INVALID_COORDINATES":
+    status_value = live_weather.get("status")
+    if status_value == "INVALID_COORDINATES":
         raise HTTPException(status_code=400, detail=live_weather.get("error", "Invalid coordinates"))
+    if status_value not in ("LIVE_SUCCESS", "CACHED_PREVIOUS_OBSERVATION"):
+        raise HTTPException(
+            status_code=503,
+            detail=live_weather.get("error_note")
+            or "Live weather data is temporarily unavailable from Open-Meteo and no cached observation exists.",
+        )
+
+    # Never substitute a plausible constant for a missing measurement.
+    temp_val = live_weather.get("temperature_c")
+    humid_val = live_weather.get("humidity_percent")
+    precip_val = live_weather.get("precipitation_mm")
+    wind_val = live_weather.get("wind_speed_kmh")
+    missing_required = [
+        name for name, value in (
+            ("temperature", temp_val),
+            ("humidity", humid_val),
+            ("precipitation", precip_val),
+            ("wind_speed", wind_val),
+        ) if value is None
+    ]
+    if missing_required:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Open-Meteo response is incomplete; missing required measurements: {', '.join(missing_required)}.",
+        )
+
+    gusts_val = live_weather.get("wind_gusts_kmh")
+    if gusts_val is None:
+        gusts_val = wind_val
 
     # Update or get singleton database cache row safely
     weather_db = db.query(models.WeatherModel).first()
@@ -869,11 +905,6 @@ def get_current_weather(
 
     loc_name = target_field.name if target_field else f"Lat: {lat:.4f}, Lon: {lon:.4f}"
     weather_db.location = loc_name
-    temp_val = live_weather.get("temperature_c", 28.0) or 28.0
-    humid_val = live_weather.get("humidity_percent", 58.0) or 58.0
-    precip_val = live_weather.get("precipitation_mm", 0.0) or 0.0
-    wind_val = live_weather.get("wind_speed_kmh", 8.5) or 8.5
-    gusts_val = live_weather.get("wind_gusts_kmh", wind_val) or wind_val
 
     weather_db.temperature_c = temp_val
     weather_db.humidity_percent = humid_val
@@ -883,7 +914,8 @@ def get_current_weather(
     crop_name = target_field.crop_type if target_field else "general"
     spray_eval = evaluate_spray_safety(
         wind_kmh=wind_val,
-        rain_prob_pct=live_weather.get("rain_next_24h_mm", 0.0) or 0.0,
+        rain_prob_pct=live_weather.get("precipitation_probability_pct")
+        if live_weather.get("precipitation_probability_pct") is not None else 0.0,
         temp_c=temp_val,
         humidity_pct=humid_val,
         crop_type=crop_name,
@@ -892,8 +924,9 @@ def get_current_weather(
     )
     weather_db.spray_safe = spray_eval["is_safe_now"]
     weather_db.spray_advice = spray_eval["verdict"]
-    weather_db.status_message = f"Live observation for {loc_name}: {temp_val}°C, Wind {wind_val} km/h (Gusts {gusts_val} km/h), Humidity {humid_val}%."
-    weather_db.data_source = live_weather.get("attribution", "Open-Meteo High-Resolution NWP")
+    observation_label = "Cached observation" if live_weather.get("is_cached") else "Live model observation"
+    weather_db.status_message = f"{observation_label} for {loc_name}: {temp_val}°C, Wind {wind_val} km/h (Gusts {gusts_val} km/h), Humidity {humid_val}%."
+    weather_db.data_source = live_weather.get("attribution") or "Open-Meteo High-Resolution NWP"
     weather_db.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(weather_db)
@@ -903,30 +936,30 @@ def get_current_weather(
         id=weather_db.id,
         location=loc_name,
         temperature_c=temp_val,
-        apparent_temperature_c=live_weather.get("apparent_temperature_c", temp_val),
+        apparent_temperature_c=live_weather.get("apparent_temperature_c"),
         humidity_percent=humid_val,
         precipitation_mm=precip_val,
-        rain_next_24h_mm=live_weather.get("rain_next_24h_mm", 0.0),
-        rain_next_48h_mm=live_weather.get("rain_next_48h_mm", 0.0),
-        precipitation_probability_pct=live_weather.get("precipitation_probability_pct", 0.0),
+        rain_next_24h_mm=live_weather.get("rain_next_24h_mm"),
+        rain_next_48h_mm=live_weather.get("rain_next_48h_mm"),
+        precipitation_probability_pct=live_weather.get("precipitation_probability_pct"),
         wind_speed_kmh=wind_val,
-        wind_direction_deg=live_weather.get("wind_direction_deg", 180),
+        wind_direction_deg=live_weather.get("wind_direction_deg"),
         wind_gusts_kmh=gusts_val,
-        cloud_cover_pct=live_weather.get("cloud_cover_pct", 0.0),
-        uv_index=live_weather.get("uv_index", 5.0),
-        temp_min_c=live_weather.get("temp_min_c", 22.0),
-        temp_max_c=live_weather.get("temp_max_c", 32.0),
-        weather_code=live_weather.get("weather_code", 0),
-        condition_text=live_weather.get("condition_text", "Fair"),
-        condition_text_ta=live_weather.get("condition_text_ta", "சாதகமானது"),
+        cloud_cover_pct=live_weather.get("cloud_cover_pct"),
+        uv_index=live_weather.get("uv_index"),
+        temp_min_c=live_weather.get("temp_min_c"),
+        temp_max_c=live_weather.get("temp_max_c"),
+        weather_code=live_weather.get("weather_code"),
+        condition_text=live_weather.get("condition_text"),
+        condition_text_ta=live_weather.get("condition_text_ta"),
         spray_safe=spray_eval["is_safe_now"],
         spray_advice=spray_eval["verdict"],
         spray_advice_ta=spray_eval.get("verdict_ta"),
         status_message=weather_db.status_message,
         data_source=weather_db.data_source,
-        data_freshness_label=live_weather.get("data_freshness_label", "Live observation"),
-        is_live=live_weather.get("is_live", True),
-        is_cached=live_weather.get("is_cached", False),
+        data_freshness_label=live_weather.get("data_freshness_label"),
+        is_live=bool(live_weather.get("is_live", False)),
+        is_cached=bool(live_weather.get("is_cached", False)),
         is_model_forecast=True,
         field_id=target_field.id if target_field else None,
         field_name=target_field.name if target_field else None,
@@ -962,12 +995,13 @@ def get_spray_window(
             crop_type = target_field.crop_type
 
     effective_crop = crop_type or "Corn"
+    # Raises HTTP 503 when Open-Meteo is unreachable and no cached observation exists.
     weather = get_current_weather(lat=lat, lon=lon, field_id=field_id, user=user, db=db)
-    wind = weather.wind_speed_kmh if weather else 8.5
-    gusts = weather.wind_gusts_kmh if weather and weather.wind_gusts_kmh is not None else wind
-    rain_prob = weather.precipitation_probability_pct if weather and weather.precipitation_probability_pct is not None else 0.0
-    temp = weather.temperature_c if weather else 28.0
-    humidity = weather.humidity_percent if weather else 58.0
+    wind = weather.wind_speed_kmh
+    gusts = weather.wind_gusts_kmh if weather.wind_gusts_kmh is not None else wind
+    rain_prob = weather.precipitation_probability_pct if weather.precipitation_probability_pct is not None else 0.0
+    temp = weather.temperature_c
+    humidity = weather.humidity_percent
 
     eval_res = evaluate_spray_safety(
         wind_kmh=wind,
@@ -994,6 +1028,49 @@ def get_spray_window(
         field_id=target_field.id if target_field else None,
         field_name=target_field.name if target_field else None
     )
+
+
+@app.get("/api/v1/weather/history")
+def get_weather_history(
+    field_id: Optional[int] = Query(None, description="Optional field ID for field-specific historical weather"),
+    lat: Optional[float] = Query(None, description="WGS84 latitude"),
+    lon: Optional[float] = Query(None, description="WGS84 longitude"),
+    days_back: int = Query(7, ge=1, le=92, description="Number of past days to retrieve (1-92)"),
+    user: Optional[models.UserModel] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    """
+    Real historical daily/hourly weather from the keyless Open-Meteo Archive API (ERA5 reanalysis).
+    Accepts a field ID (auth + ownership required) or explicit coordinates. Values are never fabricated:
+    when the archive has no observation for a timestamp, the field is null.
+    """
+    target_field = None
+    if field_id is not None:
+        if user is None:
+            raise HTTPException(status_code=401, detail="Authentication required to request field-specific historical weather.")
+        target_field = db.query(models.FieldModel).filter(models.FieldModel.id == field_id).first()
+        if not target_field:
+            raise HTTPException(status_code=404, detail="Field parcel not found.")
+        if target_field.user_id != user.id:
+            raise HTTPException(status_code=403, detail="Forbidden: You do not own this field parcel (anti-IDOR).")
+        lat = target_field.latitude
+        lon = target_field.longitude
+
+    if lat is None or lon is None:
+        raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
+    if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+        raise HTTPException(status_code=400, detail=f"Coordinates out of bounds: lat={lat}, lon={lon}. Range [-90, 90], [-180, 180].")
+
+    history = OpenMeteoAdapter.get_historical(lat, lon, days_back=days_back)
+    if history.get("status") != "LIVE_SUCCESS":
+        raise HTTPException(
+            status_code=503,
+            detail=history.get("error_note") or "Historical weather is temporarily unavailable from Open-Meteo.",
+        )
+    if target_field is not None:
+        history["field_id"] = target_field.id
+        history["field_name"] = target_field.name
+    return history
 
 
 # -------------------------------------------------------------
@@ -1233,9 +1310,14 @@ def get_field_irrigation_recommendation(
 
     # Get live weather for field coordinates
     weather = OpenMeteoAdapter.get_forecast(field.latitude, field.longitude)
-    et0 = weather.get("et0_fao_evapotranspiration_mm", 4.5)
-    rain_next_48h = weather.get("rain_next_24h_mm", 0.0)
-    rain_pop = weather.get("precipitation_probability_pct", 60.0)
+    et0 = weather.get("et0_fao_evapotranspiration_mm")
+    rain_next_48h = weather.get("rain_next_48h_mm")
+    rain_pop = weather.get("precipitation_probability_pct")
+    if et0 is None or rain_next_48h is None or rain_pop is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Open-Meteo evapotranspiration/rainfall inputs are temporarily unavailable for this field.",
+        )
 
     # Get current soil moisture percentage from latest observation
     moisture_record = db.query(models.SoilMoistureModel).filter(models.SoilMoistureModel.field_id == field_id).first()
@@ -1328,9 +1410,9 @@ def get_live_open_meteo_weather(
 ):
     """Live high-resolution numerical weather prediction from Open-Meteo for user's GPS coordinates."""
     if lat is None or lon is None:
-        first_field = db.query(models.FieldModel).first()
-        lat = first_field.latitude if first_field else 13.0827
-        lon = first_field.longitude if first_field else 80.2707
+        # Use the documented regional reference coordinate; never borrow another user's field.
+        lat = 13.0827
+        lon = 80.2707
     return OpenMeteoAdapter.get_forecast(lat, lon)
 
 
@@ -2197,7 +2279,7 @@ def get_spraying_suitability_prediction(
     weather_data = None
     try:
         forecast = OpenMeteoAdapter.get_forecast(target_lat, target_lon)
-        if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS"]:
+        if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS", "CACHED_PREVIOUS_OBSERVATION"]:
             weather_data = forecast
     except Exception as exc:
         logger.warning("Weather fetch failed for spraying suitability: %s", exc)

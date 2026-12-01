@@ -5,6 +5,7 @@ P0-2 (Copernicus adapter instantiation fix).
 """
 
 import httpx
+import os
 import sys
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -144,8 +145,10 @@ def run_live_tests():
     print(f"17. GET /api/v1/notifications -> {r.status_code}")
     assert r.status_code == 200
 
-    # 18. Notification Scheduler Status
-    r = client.get("/api/v1/notifications/scheduler/status", headers=headers)
+    # 18. Notification Scheduler Status (admin/internal operational endpoint)
+    internal_token = os.environ.get("INTERNAL_API_TOKEN", "").strip()
+    op_headers = {"X-Internal-Token": internal_token} if internal_token else {}
+    r = client.get("/api/v1/notifications/scheduler/status", headers=op_headers)
     print(f"18. GET /api/v1/notifications/scheduler/status -> {r.status_code}")
     assert r.status_code == 200
 

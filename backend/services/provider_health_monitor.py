@@ -63,6 +63,26 @@ class ProviderHealthMonitor:
         }
         logger.warning(f"Provider health alert: {provider_name} - {error_message}")
 
+    @classmethod
+    def record_not_configured(cls, provider_name: str, reason: str):
+        """Record a provider that cannot be probed because credentials are absent.
+
+        This is deliberately distinct from HEALTHY: an unconfigured provider must
+        never be reported as a verified live integration.
+        """
+        cls._health_cache[provider_name] = {
+            "provider_name": provider_name,
+            "status": "NOT_CONFIGURED",
+            "last_successful_request": None,
+            "latest_data_acquisition_timestamp": None,
+            "data_freshness_label": "Not configured",
+            "response_time_ms": 0.0,
+            "data_records_retrieved": 0,
+            "failure_reason": reason,
+            "retry_status": "NOT_ATTEMPTED",
+            "verification_note": reason,
+        }
+
     @staticmethod
     def calculate_freshness_label(timestamp_str: str) -> str:
         """Derive standard freshness label from ISO observation timestamp."""
@@ -172,23 +192,67 @@ class ProviderHealthMonitor:
         except Exception as e:
             cls.record_failure("NASA POWER Agroclimatology", str(e))
 
-        # 4. ISRO Bhoonidhi Catalog Check
-        cls.record_success(
-            provider_name="ISRO / NRSC Bhoonidhi Indian Earth Observation",
-            acquisition_timestamp=datetime.utcnow().isoformat(),
-            response_time_ms=12.0,
-            data_records_count=63,
-            details="63 Indian Earth Observation satellite collections verified in active registry."
-        )
+        # 4. ISRO Bhoonidhi: real authentication + live catalogue probe
+        from adapters.isro_bhoonidhi_adapter import IsroBhoonidhiAdapter
 
-        # 5. AGMARKNET Mandi Rate Registry
-        cls.record_success(
-            provider_name="AGMARKNET / data.gov.in Mandi Market Registry",
-            acquisition_timestamp=datetime.utcnow().isoformat(),
-            response_time_ms=15.0,
-            data_records_count=6,
-            details="APMC daily market modal price arrivals verified across Tamil Nadu markets."
-        )
+        bhoonidhi = IsroBhoonidhiAdapter()
+        t0 = time.time()
+        if not bhoonidhi.is_configured:
+            cls.record_not_configured(
+                "ISRO / NRSC Bhoonidhi Indian Earth Observation",
+                "BHOONIDHI_USER_ID / BHOONIDHI_PASSWORD are not configured; live catalogue not probed.",
+            )
+        else:
+            token = bhoonidhi.authenticate()
+            if not token:
+                cls.record_failure(
+                    "ISRO / NRSC Bhoonidhi Indian Earth Observation",
+                    bhoonidhi._last_error or "Bhoonidhi authentication failed",
+                )
+            else:
+                collections = bhoonidhi.get_collections()
+                duration_ms = (time.time() - t0) * 1000.0
+                if collections:
+                    cls.record_success(
+                        provider_name="ISRO / NRSC Bhoonidhi Indian Earth Observation",
+                        acquisition_timestamp=datetime.utcnow().isoformat(),
+                        response_time_ms=duration_ms,
+                        data_records_count=len(collections),
+                        details=f"Authenticated; {len(collections)} live Bhoonidhi collections verified.",
+                    )
+                else:
+                    cls.record_failure(
+                        "ISRO / NRSC Bhoonidhi Indian Earth Observation",
+                        "Authenticated but the live collection register was empty or unreachable.",
+                    )
+
+        # 5. AGMARKNET / data.gov.in: real live-feed probe when configured
+        from adapters.agmarknet_adapter import AgmarknetAdapter
+
+        agmarknet = AgmarknetAdapter()
+        t0 = time.time()
+        if not agmarknet.is_configured:
+            cls.record_not_configured(
+                "AGMARKNET / data.gov.in Mandi Market Registry",
+                "DATA_GOV_IN_API_KEY / AGMARKNET_API_KEY are not configured; live mandi feed not probed.",
+            )
+        else:
+            prices = agmarknet.get_mandi_prices()
+            live_records = [p for p in prices if p.get("is_live")]
+            duration_ms = (time.time() - t0) * 1000.0
+            if live_records:
+                cls.record_success(
+                    provider_name="AGMARKNET / data.gov.in Mandi Market Registry",
+                    acquisition_timestamp=datetime.utcnow().isoformat(),
+                    response_time_ms=duration_ms,
+                    data_records_count=len(live_records),
+                    details=f"{len(live_records)} live APMC price records retrieved from data.gov.in.",
+                )
+            else:
+                cls.record_failure(
+                    "AGMARKNET / data.gov.in Mandi Market Registry",
+                    "Configured but the live data.gov.in feed returned no live records.",
+                )
 
         return list(cls._health_cache.values())
 
@@ -199,13 +263,22 @@ class ProviderHealthMonitor:
         healthy_count = sum(1 for p in providers if p.get("status") == "HEALTHY")
         degraded_count = sum(1 for p in providers if p.get("status") == "DEGRADED")
         down_count = sum(1 for p in providers if p.get("status") == "DOWN")
+        not_configured_count = sum(1 for p in providers if p.get("status") == "NOT_CONFIGURED")
+
+        if down_count > 0 or degraded_count > 0:
+            overall_status = "PARTIAL_OUTAGE"
+        elif not_configured_count > 0:
+            overall_status = "PARTIAL_CONFIGURATION"
+        else:
+            overall_status = "OPERATIONAL"
 
         return {
-            "status": "OPERATIONAL" if down_count == 0 else "PARTIAL_OUTAGE",
+            "status": overall_status,
             "timestamp": datetime.utcnow().isoformat(),
             "total_providers_monitored": len(providers),
             "healthy_providers_count": healthy_count,
             "degraded_providers_count": degraded_count,
             "down_providers_count": down_count,
+            "not_configured_providers_count": not_configured_count,
             "providers": providers
         }
