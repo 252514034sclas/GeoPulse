@@ -2,7 +2,7 @@
 
 [![Platform - Android](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Database - PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018%20%2B%20PostGIS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Database - SQLite and PostgreSQL](https://img.shields.io/badge/Database-SQLite%20%7C%20PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native-000000?logo=maplibre&logoColor=white)](https://maplibre.org/)
 [![Releases - APK](https://img.shields.io/badge/Releases-Download%20APK-brightgreen?logo=github)](https://github.com/252514034sclas/GeoPulse/releases)
 [![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#14-license)
@@ -66,10 +66,10 @@ In accordance with the November 30, 2026 notification delivery closure audit and
 | **Field Management** | **Implemented & Verified** | Live API & PostgreSQL tests | GeoJSON parcel boundary storage; centroid Shoelace calculation |
 | **Weather & Spray Safety** | **Implemented & Verified** | 20 weather tests passed | Open-Meteo live NWP ingestion; spray drift risk evaluation |
 | **FAO-56 Hydrology** | **Implemented & Verified** | Live endpoint returns 200 OK | Penman-Monteith ET0 modeling & phenological Kc water balance |
-| **Bilingual Localization** | **Implemented & Verified** | String bundle tests pass | 100% English and Tamil UI coverage with persistent selection |
+| **Bilingual Localization** | **Implemented & Verified** | String bundle tests pass | English and Tamil localization is implemented; coverage varies by screen and is not claimed as complete |
 | **In-App Advisories** | **Implemented & Verified** | Verified on emulator UI | Screen 10 Alert Center renders Tamil & English field advisories |
 | **Satellite STAC Discovery** | **Partially Verified** | STAC API returns scene metadata | Genuine ESA metadata; spectral indices use Field 1 cache |
-| **Physical Device Testing** | **Tested via ADB Bridge** | Single phone tested (OPPO CPH2761) | Physical fleet rollout pending live field distribution |
+| **Physical Device Testing** | **Limited smoke test only** | Historical OPPO CPH2761 test; full current end-to-end physical-device acceptance is not verified |
 
 ---
 
@@ -77,9 +77,9 @@ In accordance with the November 30, 2026 notification delivery closure audit and
 
 ```
 Mobile Client (Android):
-├── Language: Kotlin 2.0
+├── Language: Kotlin 2.2.10
 ├── UI Toolkit: Jetpack Compose & Material Design 3
-├── GIS Mapping: MapLibre Native SDK (v11.5.1)
+├── GIS Mapping: MapLibre Native SDK (v11.11.0)
 ├── Networking: Retrofit 2, OkHttp 4, Gson
 └── Architecture: MVVM with Repository Pattern
 
@@ -314,7 +314,7 @@ Before getting started, ensure you have the following installed on your machine:
 |---|---|---|
 | **Python** | 3.11+ | Python 3.11 with `pip` and `venv` |
 | **Java JDK** | JDK 17 | OpenJDK 17 or Android Studio bundled JetBrains Runtime (`jbr`) |
-| **Android Studio** | Ladybug (2024.2+) or Koala | With Android SDK Platform 35 & Command-line Tools |
+| **Android Studio** | Compatible Android Studio release | Android SDK Platform 37 & Command-line Tools |
 | **Database** | SQLite (built-in) or PostgreSQL 18+ | SQLite requires zero installation; PostgreSQL is recommended for GIS |
 | **Git** | 2.30+ | For version control and submitting pull requests |
 
