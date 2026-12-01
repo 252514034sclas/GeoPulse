@@ -1761,18 +1761,25 @@ def test_bhoonidhi_authentication(request: Request):
 @app.get("/api/v1/mandi/prices")
 def get_mandi_prices(
     commodity: Optional[str] = Query(None, description="e.g. Maize, Paddy, Soybean, Cotton, Wheat"),
-    district: Optional[str] = Query(None, description="e.g. Chennai, Thanjavur, Madurai, Coimbatore")
+    district: Optional[str] = Query(None, description="Market district"),
+    state: Optional[str] = Query(None, description="Market state"),
 ):
     """
-    Query authentic APMC wholesale mandi rates from AGMARKNET / data.gov.in.
+    Query current APMC wholesale mandi rates from the configured data.gov.in resource.
     """
     adapter = AgmarknetAdapter()
-    prices = adapter.get_mandi_prices(commodity=commodity, district=district)
+    prices = adapter.get_mandi_prices(commodity=commodity, district=district, state=state)
     return {
-        "status": "SUCCESS",
-        "source": "AGMARKNET (Ministry of Agriculture & Farmers Welfare, Govt. of India)",
+        "status": "AVAILABLE" if prices else "UNAVAILABLE",
+        "source": "AGMARKNET / data.gov.in",
+        "is_configured": adapter.is_configured,
         "total_records": len(prices),
-        "records": prices
+        "message": (
+            "Verified current mandi records retrieved from data.gov.in."
+            if prices else
+            "Current mandi prices are unavailable. No sample or historical values are substituted."
+        ),
+        "records": prices,
     }
 
 
