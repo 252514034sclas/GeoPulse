@@ -1,8 +1,15 @@
+import os
 import unittest
 from datetime import datetime, timedelta
-import httpx
 
-BASE_URL = "http://127.0.0.1:8000"
+# These credentials are test-only and are never used outside this process.
+os.environ.setdefault(
+    "SECRET_KEY",
+    "geopulse-ci-test-only-random-signing-secret-2026",
+)
+
+from fastapi.testclient import TestClient
+from main import app
 
 class TestIntelligentNotifications(unittest.TestCase):
     """
@@ -18,7 +25,10 @@ class TestIntelligentNotifications(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.client = httpx.Client(base_url=BASE_URL, timeout=10.0)
+        # Exercise the real FastAPI application in-process. CI must not depend
+        # on a separately running Uvicorn process or a developer's local server.
+        cls._client_context = TestClient(app)
+        cls.client = cls._client_context.__enter__()
 
         # Farmer A (English)
         ts = int(datetime.utcnow().timestamp())
@@ -73,7 +83,7 @@ class TestIntelligentNotifications(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.client.close()
+        cls._client_context.__exit__(None, None, None)
 
     def test_01_device_token_lifecycle(self):
         """Test registering, refreshing, and deactivating FCM push tokens."""

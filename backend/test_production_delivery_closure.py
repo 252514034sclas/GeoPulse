@@ -17,7 +17,7 @@ from typing import Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from database import SessionLocal
+from database import SessionLocal, engine
 import models
 from services.agricultural_decision_engine import (
     AgriculturalDecisionEngine,
@@ -40,6 +40,48 @@ from services.fcm_service import (
 
 
 class TestProductionDeliveryClosure(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        # CI starts with an empty SQLite database. Build the real ORM schema
+        # and seed only the minimum records required by these integration tests.
+        models.Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            cls.ci_user_ids = []
+            for suffix, name in (("a", "CI Farmer A"), ("b", "CI Farmer B")):
+                email = f"ci-notification-{suffix}@geopulse.test"
+                user = db.query(models.UserModel).filter(
+                    models.UserModel.email == email
+                ).first()
+                if user is None:
+                    user = models.UserModel(
+                        email=email,
+                        full_name=name,
+                        hashed_password="test-only-not-used",
+                        preferred_language="en",
+                    )
+                    db.add(user)
+                    db.flush()
+                cls.ci_user_ids.append(user.id)
+
+            event_key = "ci-scheduler-restart-recovery-seed"
+            event = db.query(models.NotificationEventModel).filter(
+                models.NotificationEventModel.deduplication_key == event_key
+            ).first()
+            if event is None:
+                db.add(models.NotificationEventModel(
+                    user_id=cls.ci_user_ids[0],
+                    category="Weather",
+                    priority="LOW",
+                    deduplication_key=event_key,
+                    title_en="CI scheduler recovery seed",
+                    message_en="Test-only event used to verify scheduler state recovery.",
+                    created_at=datetime.utcnow(),
+                ))
+            db.commit()
+        finally:
+            db.close()
 
     def setUp(self):
         self.db = SessionLocal()
