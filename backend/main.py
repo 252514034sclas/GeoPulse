@@ -1769,10 +1769,16 @@ def get_mandi_prices(
     adapter = AgmarknetAdapter()
     prices = adapter.get_mandi_prices(commodity=commodity, district=district)
     return {
-        "status": "SUCCESS",
-        "source": "AGMARKNET (Ministry of Agriculture & Farmers Welfare, Govt. of India)",
+        "status": "AVAILABLE" if prices else "UNAVAILABLE",
+        "source": "AGMARKNET / data.gov.in",
+        "is_configured": adapter.is_configured,
         "total_records": len(prices),
-        "records": prices
+        "message": (
+            "Verified current mandi records retrieved from data.gov.in."
+            if prices else
+            "Current mandi prices are unavailable. No sample or historical values are substituted."
+        ),
+        "records": prices,
     }
 
 
