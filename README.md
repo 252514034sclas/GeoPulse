@@ -28,7 +28,7 @@ Smallholder farmers across Tamil Nadu and the Cauvery Delta face escalating clim
 In accordance with the November 30, 2026 notification delivery closure audit and real FCM push integration mission, the exact status of the notification and scheduler subsystem is documented below:
 
 > [!NOTE]
-> **Test Suite Re-run Distinction:** A total of **118 backend tests** and **28 Android unit tests** have been directly and independently re-executed in this environment with 100% passing results:
+> **Previously Reported Test Results:** The project evaluation notes recorded **118 backend tests** and **28 Android unit tests** passing at that time. These are historical results, not a claim that the current repository revision has been rerun:
 > - **Backend Notification Suites (42 tests):** `test_fcm_real_integration.py` (7 tests: 5 channels, multicast, multi-device delivery, stale token deactivation, truthful status, 7 bilingual rules), `test_production_delivery_closure.py` (8 tests: restart recovery, advisory lock concurrency, quiet hours bypass), `test_fcm_notifications.py` (7 tests: token lifecycle, preferences, anti-IDOR, read tracking), and `test_notification_audit.py` (20 tests: decision engine rules and deduplication).
 > - **Backend Weather Accuracy Suite (20 tests):** `test_weather_accuracy_audit.py` (20 tests).
 > - **Backend Satellite & AI Prediction Suites (56 tests):** `test_complete_satellite_pipeline.py` (19 tests), `test_agricultural_prediction_engine.py` (15 tests), `test_satellite_p0_fixes.py` (15 tests), and `test_intelligence_endpoints_live.py` (7 tests).
@@ -222,7 +222,7 @@ The screenshots below illustrate genuine runtime execution captured from the app
 | Mandi Commodity Rates | Production Launcher Icon |
 |:---:|:---:|
 | ![Mandi Rates](docs/screenshots/07_mandi_commodity_rates.png) | ![Launcher Icon](docs/screenshots/08_android_launcher_icon.png) |
-| *Agmarknet daily mandi prices* | *Verified adaptive launcher icon* |
+| *Mandi prices appear only when verified live data is available* | *Adaptive launcher icon* |
 
 ---
 
