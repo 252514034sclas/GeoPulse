@@ -385,8 +385,9 @@ fun FullGisMapTab(
     LaunchedEffect(Unit) {
         try {
             val summary = repository.getDashboardSummary()
-            if (summary.fields.isNotEmpty()) {
-                summary.fields.forEach { field ->
+            val loadedFields = if (summary.fields.isNotEmpty()) summary.fields else repository.getFields()
+            if (loadedFields.isNotEmpty()) {
+                loadedFields.forEach { field ->
                     if (zones.none { it.id == field.id.toString() || it.name == field.name }) {
                         val ha = field.areaAcres / 2.47105
                         val parsedGeoPoints = if (!field.boundary.isNullOrEmpty()) {
@@ -401,6 +402,11 @@ fun FullGisMapTab(
                                 LatLng(lat + 0.003, lon - 0.004)
                             )
                         }
+                        val avgMoistureText = if (summary.averageSoilMoisture > 0.0) {
+                            "${summary.averageSoilMoisture.toInt()}% (NWP)"
+                        } else {
+                            "NWP / FAO-56"
+                        }
                         zones.add(
                             GisZone(
                                 id = field.id.toString(),
@@ -408,18 +414,20 @@ fun FullGisMapTab(
                                 acreage = "${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", ha)} ha)",
                                 hectares = ha,
                                 crop = field.cropType,
-                                cropHealth = "82% (Good)",
-                                moisture = "70%",
+                                cropHealth = "Tap Crop Health",
+                                moisture = avgMoistureText,
                                 status = field.status,
                                 offsetFraction = Offset(0.5f, 0.5f),
                                 polygonPoints = emptyList(),
                                 geoPoints = parsedGeoPoints,
-                                irrigationVerdict = "NO IRRIGATION NEEDED",
+                                irrigationVerdict = "VIEW SCHEDULE",
                                 irrigationDepthMm = 0.0,
                                 irrigationVolumeLitres = 0L,
-                                seedVariety = "DKC 9108 (Bio-Seed)",
+                                seedVariety = "Crop Variety Guide",
                                 seedRateKgHa = 20.0,
                                 totalSeedKg = kotlin.math.round(20.0 * ha * 10.0) / 10.0,
+                                spraySafe = summary.weather?.spraySafe ?: summary.sprayingSafeToday,
+                                sprayExplanation = summary.weather?.sprayAdvice ?: "Open Weather for live spray window",
                                 source = "Persisted Field Boundary (GeoPulse Database)"
                             )
                         )
@@ -1231,64 +1239,111 @@ fun FullAdvisoryTab(
     onTaskClick: (Class<*>) -> Unit,
     showHeader: Boolean = true
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
     val completedTasks = remember { mutableStateMapOf<String, Boolean>() }
+    val repo = remember { com.geopulse.app.network.GeoPulseRepository() }
 
-    val todayTasks = remember {
+    var activeField by remember { mutableStateOf<com.geopulse.app.network.FieldDto?>(null) }
+    var sprayWindow by remember { mutableStateOf<com.geopulse.app.network.SprayWindowDto?>(null) }
+    var irrigationDto by remember { mutableStateOf<com.geopulse.app.network.IrrigationDto?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val fields = repo.getFields()
+            val resolved = com.geopulse.app.network.UserSession.resolveSelectedField(context, fields)
+            activeField = resolved
+            if (resolved != null) {
+                sprayWindow = repo.getSprayWindow(fieldId = resolved.id)
+                irrigationDto = repo.getIrrigationRecommendation(fieldId = resolved.id)
+            } else {
+                sprayWindow = repo.getSprayWindow()
+            }
+        } catch (_: Exception) {}
+    }
+
+    val fieldTitle = activeField?.let { "${it.name} · ${it.cropType}" }
+        ?: (if (isTa) "வயல் விவரம் ஏற்றப்படுகிறது..." else "Selected Farm Parcel")
+    val fieldBadge = activeField?.status ?: (if (isTa) "செயலில்" else "Active")
+    val spraySafe = sprayWindow?.isSafeNow ?: false
+    val windText = sprayWindow?.let { "${it.currentWindKmh.toInt()} km/h" } ?: "--"
+
+    val todayTasks = remember(isTa, activeField?.id, spraySafe, windText, irrigationDto?.recommendedDepthMm) {
+        val sprayTitle = if (spraySafe) {
+            if (isTa) "இன்று மருந்து தெளிக்க பாதுகாப்பான நேரம்" else "Safe Spraying Window Open Today"
+        } else {
+            if (isTa) "மருந்து தெளிப்பை ஒத்திவைக்கவும்" else "Postpone Chemical & Nutrient Spraying"
+        }
+        val spraySubtitle = sprayWindow?.let {
+            if (isTa) (it.verdictTa ?: it.verdict) else it.verdict
+        } ?: (if (isTa) "காற்று மற்றும் மழை முன்னறிவிப்பு சரிபார்க்கப்படுகிறது." else "Checking live wind and rain conditions for spray safety.")
+
+        val depthMm = irrigationDto?.recommendedDepthMm ?: 0.0
+        val irrTitle = if (depthMm > 0.0) {
+            if (isTa) "காலை வேர் மண்டல பாசனம் திட்டமிடவும்" else "Schedule Morning Root-Zone Irrigation"
+        } else {
+            if (isTa) "மண் ஈரப்பதம் போதுமான அளவில் உள்ளது" else "Root-Zone Moisture Adequate Today"
+        }
+        val irrSubtitle = irrigationDto?.let {
+            if (isTa) (it.irrigationRecommendationTa ?: it.irrigationRecommendation) else it.irrigationRecommendation
+        } ?: (if (isTa) "FAO-56 நீர் சமநிலை மதிப்பீடு." else "FAO-56 hydrological balance assessment.")
+
         listOf(
             FarmActionItem(
                 id = "spray_window",
-                title = "Safe Spraying Window Open Today",
-                subtitle = "Wind calm at 8 km/h, humidity 58%. Safe to spray foliar nutrients before Friday rains.",
-                timeBadge = "Optimal Today",
-                iconColor = LimeAccent,
+                title = sprayTitle,
+                subtitle = spraySubtitle,
+                timeBadge = if (spraySafe) (if (isTa) "இன்று உகந்தது" else "Optimal Today") else (if (isTa) "கவனம்" else "Caution"),
+                iconColor = if (spraySafe) LimeAccent else RedAccent,
                 icon = Icons.Default.WbSunny,
                 targetClass = Screen14Activity::class.java,
-                details = "Optimal foliar nutrient & neem oil spray conditions"
+                details = if (isTa) "காற்று: $windText" else "Current wind: $windText"
             ),
             FarmActionItem(
                 id = "irrigation_today",
-                title = "Schedule Morning Root-Zone Irrigation",
-                subtitle = "Soil water index indicates 54% moisture in Field 1. Apply 15 mm irrigation before 10:00 AM.",
-                timeBadge = "Next 24h",
+                title = irrTitle,
+                subtitle = irrSubtitle,
+                timeBadge = if (depthMm > 0.0) (if (isTa) "அடுத்த 24 மணி" else "Next 24h") else (if (isTa) "கண்காணிப்பு" else "Monitor"),
                 iconColor = CyanAccent,
                 icon = Icons.Default.WaterDrop,
                 targetClass = Screen13Activity::class.java,
-                details = "FAO-56 water deficit: 15 mm (150,000 L volume)"
+                details = if (depthMm > 0.0) "FAO-56 depth: ${depthMm.toInt()} mm" else "FAO-56 balance active"
             )
         )
     }
 
-    val upcomingActivities = remember {
+    val upcomingActivities = remember(isTa, activeField?.name) {
+        val targetName = activeField?.name ?: (if (isTa) "வயல்" else "Field")
         listOf(
             FarmActionItem(
                 id = "nitrogen_topdress",
-                title = "Nitrogen Fertilizer Top-Dressing",
-                subtitle = "Vegetative tasseling phase. Apply split Urea dose (45 kg/acre) prior to forecasted rain.",
-                timeBadge = "In 2 Days",
+                title = if (isTa) "தழைச்சத்து உர மேலுரம் (யூரியா)" else "Nitrogen Fertilizer Top-Dressing",
+                subtitle = if (isTa) "பயிர் வளர்ச்சி நிலைக்கேற்ப பரிந்துரைக்கப்பட்ட அளவு உரம் இடவும்." else "Apply stage-appropriate split Urea dose prior to forecasted moisture.",
+                timeBadge = if (isTa) "திட்டமிடப்பட்டது" else "Scheduled",
                 iconColor = EmeraldPrimary,
                 icon = Icons.Default.Spa,
                 targetClass = Screen20Activity::class.java,
-                details = "Target: Field 1 · Urea (46% N)"
+                details = "$targetName · Urea / NPK"
             ),
             FarmActionItem(
                 id = "cultivation_weeding",
-                title = "Field Cultivation & Inter-Row Weeding",
-                subtitle = "Shallow plowing and aeration to suppress weed growth while soil moisture is workable.",
-                timeBadge = "In 4 Days",
+                title = if (isTa) "இடை உழவு மற்றும் களை எடுத்தல்" else "Field Cultivation & Inter-Row Weeding",
+                subtitle = if (isTa) "மண் ஈரப்பதம் சரியான நிலையில் களை கட்டுப்பாடு செய்யவும்." else "Shallow cultivation to suppress weed growth while soil moisture is workable.",
+                timeBadge = if (isTa) "வாராந்திர பணி" else "This Week",
                 iconColor = GoldAccent,
                 icon = Icons.Default.Agriculture,
                 targetClass = Screen19Activity::class.java,
-                details = "Target: Field 1 & 2 · Inter-row cultivator"
+                details = targetName
             ),
             FarmActionItem(
                 id = "pest_scouting",
-                title = "Under-Canopy Pest & Disease Scouting",
-                subtitle = "Warm temperatures favor caterpillar emergence. Inspect lower leaf surfaces for early fall armyworm.",
-                timeBadge = "Advisory",
+                title = if (isTa) "பூச்சி மற்றும் நோய் கண்காணிப்பு" else "Under-Canopy Pest & Disease Scouting",
+                subtitle = if (isTa) "இலைகளின் அடிப்பகுதியில் பூச்சி தாக்குதல் உள்ளதா எனச் சரிபார்க்கவும்." else "Inspect lower leaf surfaces regularly for early pest or disease symptoms.",
+                timeBadge = if (isTa) "ஆலோசனை" else "Advisory",
                 iconColor = RedAccent,
                 icon = Icons.Default.BugReport,
                 targetClass = Screen15Activity::class.java,
-                details = "Biological check: Neem oil or pheromone traps"
+                details = targetName
             )
         )
     }
@@ -1329,8 +1384,8 @@ fun FullAdvisoryTab(
                 if (showHeader) {
                     item {
                         GeoTopBar(
-                            title = "Farm Activities & Task Planner",
-                            subtitle = "Operational schedules, spray windows & fieldwork planner"
+                            title = if (isTa) "வயல் பணிகள் & திட்ட அட்டவணை" else "Farm Activities & Task Planner",
+                            subtitle = if (isTa) "தினசரி செயல்பாடுகள், தெளிப்பு நேரம் & களப்பணி திட்டம்" else "Operational schedules, spray windows & fieldwork planner"
                         )
                     }
                 }
@@ -1349,13 +1404,14 @@ fun FullAdvisoryTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Field 1 · Corn (Maize)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(fieldTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
                                     Text(
-                                        "Vegetative Stage (Day 52)",
+                                        fieldBadge,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 11.sp,
@@ -1365,7 +1421,8 @@ fun FullAdvisoryTab(
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Today's conditions are optimal for foliar nutrient spraying and light weeding. Expected rain on Friday will provide natural irrigation.",
+                                text = sprayWindow?.let { if (isTa) (it.verdictTa ?: it.verdict) else it.verdict }
+                                    ?: (if (isTa) "இன்றைய வானிலை மற்றும் பாசன பரிந்துரைகள் நேரலையில் புதுப்பிக்கப்படுகின்றன." else "Today's spray window and irrigation recommendations reflect live field conditions."),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 18.sp
@@ -1383,13 +1440,13 @@ fun FullAdvisoryTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Today's Tasks (${pendingTodayTasks.size} Pending)",
+                            text = if (isTa) "இன்றைய பணிகள் (${pendingTodayTasks.size} மீதம்)" else "Today's Tasks (${pendingTodayTasks.size} Pending)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tap to Complete / Open",
+                            text = if (isTa) "திறக்க தட்டவும்" else "Tap to Complete / Open",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -367,29 +367,34 @@ def get_dashboard(
     spray_safe = weather.spray_safe if weather else True
 
     dynamic_alerts = []
+    now_utc = datetime.utcnow()
     if fields:
         if weather and weather.wind_speed_kmh > 15.0:
-            dynamic_alerts.append(models.AlertModel(
-                field_id=fields[0].id,
-                severity="Medium",
-                message=f"High wind warning ({weather.wind_speed_kmh} km/h). Delay foliar sprays to prevent chemical drift.",
-                category="Weather",
-                is_resolved=False
-            ))
+            dynamic_alerts.append({
+                "id": -1,
+                "field_id": fields[0].id,
+                "severity": "Medium",
+                "message": f"High wind warning ({weather.wind_speed_kmh} km/h). Delay foliar sprays to prevent chemical drift.",
+                "category": "Weather",
+                "timestamp": now_utc,
+                "is_resolved": False,
+            })
         if weather and weather.precipitation_mm > 5.0:
-            dynamic_alerts.append(models.AlertModel(
-                field_id=fields[0].id,
-                severity="High",
-                message=f"Active rain detected ({weather.precipitation_mm} mm). Postpone irrigation.",
-                category="Moisture",
-                is_resolved=False
-            ))
+            dynamic_alerts.append({
+                "id": -2,
+                "field_id": fields[0].id,
+                "severity": "High",
+                "message": f"Active rain detected ({weather.precipitation_mm} mm). Postpone irrigation.",
+                "category": "Moisture",
+                "timestamp": now_utc,
+                "is_resolved": False,
+            })
 
     db_alerts = db.query(models.AlertModel).filter(
         models.AlertModel.field_id.in_(field_ids),
         models.AlertModel.is_resolved == False
     ).all() if field_ids else []
-    all_alerts = dynamic_alerts + [a for a in db_alerts if a not in dynamic_alerts]
+    all_alerts = dynamic_alerts + list(db_alerts)
 
     tasks = db.query(models.AdvisoryTaskModel).filter(
         models.AdvisoryTaskModel.user_id == user.id,
@@ -736,6 +741,7 @@ def get_field_satellite_moisture(
     moisture.depth_cm = 28.0
     moisture.status = st
     moisture.watering_advice = adv
+    moisture.data_source = "Open-Meteo NWP Root-Zone Soil Water Model (FAO-56 AWC)"
     moisture.recorded_at = datetime.utcnow().isoformat()
     db.commit()
     db.refresh(moisture)

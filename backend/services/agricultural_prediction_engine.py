@@ -220,13 +220,25 @@ class AgriculturalPredictionEngine:
                         moisture_age_days = None
 
                 if moisture_age_days is not None and moisture_age_days <= FreshnessThresholds.SOIL_MOISTURE_FRESH_DAYS:
-                    classification = DataClassification.DERIVED
-                    confidence = ConfidenceLevel.HIGH
-                    moisture_source = getattr(soil_moisture_record, "data_source", "Satellite In-Situ Inversion") or "Satellite Inversion"
-                    physical_limitations = (
-                        f"Root-zone soil moisture anchored from recent observation ({moisture_age_days} days old). "
-                        "Upper 5 cm microwave sensing inverted to root zone using soil texture retention curve."
-                    )
+                    raw_src = getattr(soil_moisture_record, "data_source", None) or "Open-Meteo NWP Root-Zone Soil Water Model"
+                    src_lower = raw_src.lower()
+                    is_nwp_model = any(k in src_lower for k in ("open-meteo", "nwp", "model", "fao-56"))
+                    if is_nwp_model:
+                        classification = DataClassification.ESTIMATED
+                        confidence = ConfidenceLevel.HIGH if is_weather_fresh else ConfidenceLevel.MODERATE
+                        moisture_source = raw_src
+                        physical_limitations = (
+                            f"Root-zone soil moisture modeled via numerical weather prediction land-surface grid and parcel soil texture retention curve ({moisture_age_days} days old). "
+                            "Not a direct microwave SAR soil moisture retrieval."
+                        )
+                    else:
+                        classification = DataClassification.DERIVED
+                        confidence = ConfidenceLevel.HIGH
+                        moisture_source = raw_src
+                        physical_limitations = (
+                            f"Root-zone soil moisture anchored from recent observation ({moisture_age_days} days old). "
+                            "Upper 5 cm microwave sensing inverted to root zone using soil texture retention curve."
+                        )
                 elif moisture_age_days is not None and moisture_age_days <= FreshnessThresholds.SOIL_MOISTURE_DECAY_MAX_DAYS:
                     classification = DataClassification.ESTIMATED
                     confidence = ConfidenceLevel.MODERATE

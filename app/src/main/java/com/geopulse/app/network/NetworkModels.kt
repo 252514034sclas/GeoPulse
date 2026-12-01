@@ -186,7 +186,8 @@ data class SoilMoistureDto(
     @SerializedName("depth_cm") val depthCm: Double,
     val status: String,
     @SerializedName("watering_advice") val wateringAdvice: String,
-    @SerializedName("data_source") val dataSource: String? = null
+    @SerializedName("data_source") val dataSource: String? = null,
+    @SerializedName("recorded_at") val recordedAt: String? = null
 )
 
 // -------------------------------------------------------------

@@ -1153,8 +1153,9 @@ fun VegetationHealthModule() {
     } else {
         val activeField = selectedField!!
         val record = satRecord
-        val ndviVal = record?.ndviValue?.toFloat() ?: 0.327f
-        var growthStageSlider by remember(record?.ndviValue) { mutableStateOf(ndviVal) }
+        val measuredNdvi = record?.ndviValue?.toFloat()
+        val hasMeasuredNdvi = measuredNdvi != null
+        var growthStageSlider by remember(record?.ndviValue) { mutableStateOf(measuredNdvi ?: 0f) }
         val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
 
         Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
@@ -1180,8 +1181,13 @@ fun VegetationHealthModule() {
                         color = MaterialTheme.colorScheme.primaryContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     ) {
+                        val badgeLabel = when {
+                            isLoadingTelemetry -> if (isTa) "இணைக்கிறது" else "SYNCING"
+                            hasMeasuredNdvi -> if (isTa) "அளவிடப்பட்ட பார்வை" else "MEASURED PASS"
+                            else -> if (isTa) "தகவல் மட்டும்" else "METADATA ONLY"
+                        }
                         Text(
-                            text = if (isLoadingTelemetry) (if (isTa) "இணைக்கிறது" else "SYNCING") else (if (isTa) "செயற்கைக்கோள் பார்வை" else "OBSERVED PASS"),
+                            text = badgeLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -1192,7 +1198,7 @@ fun VegetationHealthModule() {
                     }
                 }
 
-                val acqDate = record?.recordedDate ?: "2026-11-20"
+                val acqDate = record?.recordedDate?.takeIf { it.isNotBlank() } ?: (if (isTa) "கிடைக்கவில்லை" else "Unavailable")
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = if (isTa) "கண்காணிப்பு தேதி: $acqDate (சென்டினல்-2 செயற்கைக்கோள் சுழற்சி பார்வை; நேரடி ஒளிபரப்பு அல்ல)"
@@ -1204,16 +1210,26 @@ fun VegetationHealthModule() {
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(if (isTa) "பயிர் பசுமை குறியீடு (NDVI)" else "Canopy Greenness Level", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 13.5.sp)
-                    val statusText = if (growthStageSlider > 0.70f) (if (isTa) "சிறந்த வளர்ச்சி" else "Optimal Vigor") else if (growthStageSlider > 0.40f) (if (isTa) "மிதமான வளர்ச்சி" else "Moderate") else (if (isTa) "மஞ்சள் நிறம் / பாதிப்பு" else "Yellowing / Stressed")
-                    val statusColor = if (growthStageSlider > 0.70f) LimeAccent else if (growthStageSlider > 0.40f) GoldAccent else RedAccent
-                    Text("${(growthStageSlider * 100).toInt()}% · $statusText", fontWeight = FontWeight.Bold, color = statusColor, fontSize = 14.sp)
+                    if (hasMeasuredNdvi) {
+                        val statusText = if (growthStageSlider > 0.70f) (if (isTa) "சிறந்த வளர்ச்சி" else "Optimal Vigor") else if (growthStageSlider > 0.40f) (if (isTa) "மிதமான வளர்ச்சி" else "Moderate") else (if (isTa) "மஞ்சள் நிறம் / பாதிப்பு" else "Yellowing / Stressed")
+                        val statusColor = if (growthStageSlider > 0.70f) LimeAccent else if (growthStageSlider > 0.40f) GoldAccent else RedAccent
+                        Text("${(growthStageSlider * 100).toInt()}% · $statusText", fontWeight = FontWeight.Bold, color = statusColor, fontSize = 14.sp)
+                    } else {
+                        Text(
+                            text = if (isTa) "NDVI அளவு இல்லை" else "No Measured NDVI",
+                            fontWeight = FontWeight.Bold,
+                            color = GoldAccent,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Slider(
-                    value = growthStageSlider,
-                    onValueChange = { growthStageSlider = it },
-                    valueRange = 0.1f..1.0f,
+                    value = if (hasMeasuredNdvi) growthStageSlider else 0f,
+                    onValueChange = { if (hasMeasuredNdvi) growthStageSlider = it },
+                    enabled = hasMeasuredNdvi,
+                    valueRange = 0f..1.0f,
                     colors = SliderDefaults.colors(thumbColor = LimeAccent, activeTrackColor = EmeraldPrimary)
                 )
 
@@ -1228,8 +1244,8 @@ fun VegetationHealthModule() {
                         Text(if (isTa) "உழவர் பரிந்துரை" else "Farmer Recommendation", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = LimeAccent)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = record?.laymanAdvice ?: (if (isTa) "கோப்பர்நிகஸ் சென்டினல்-2 கண்காணிப்பின்படி ($acqDate) பயிர் பசுமை குறியீடு ${String.format(java.util.Locale.US, "%.0f%%", growthStageSlider * 100)} ஆக உள்ளது. பயிர் வளர்ச்சி மற்றும் நீர் சமநிலை சீராக உள்ளது."
-                                                          else "Crop greenness index is ${String.format(java.util.Locale.US, "%.0f%%", growthStageSlider * 100)} from Copernicus Sentinel-2 observation ($acqDate). Cloud-filtered observation over boundary. Water balance optimal."),
+                            text = record?.laymanAdvice?.takeIf { it.isNotBlank() } ?: (if (isTa) "தற்போது இந்த நிலத்திற்கு மேகமில்லா செயற்கைக்கோள் அளவீடு இல்லை. FAO-56 நீர் சமநிலை மாதிரி செயலில் உள்ளது."
+                                                          else "No recent cloud-free satellite NDVI observation is available for this parcel. Continuous FAO-56 hydrological balance remains active."),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 17.sp
@@ -1252,8 +1268,10 @@ fun VegetationHealthModule() {
                         Icon(Icons.Default.Info, contentDescription = "Observation Notice", tint = GoldAccent, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isTa) "கடைசி பார்வை: $acqDate · மேகமூட்டம்: < 15% · இடைவெளி: 5-நாள் சுழற்சி பார்வை · முறை: Level-2A BOA (தொடர் நேரலை அல்ல)."
-                                   else "Latest Observation: $acqDate · Cloud Cover: < 15% · Age: 5-day orbital revisit pass · Processing: Level-2A BOA Surface Reflectance (Not a continuous live feed).",
+                            text = record?.disclaimer?.takeIf { it.isNotBlank() } ?: (
+                                if (isTa) "கடைசி பார்வை: $acqDate · இடைவெளி: 5-நாள் சுழற்சி பார்வை · முறை: Level-2A BOA (தொடர் நேரலை அல்ல)."
+                                else "Latest Observation: $acqDate · Orbital revisit: 5-day pass · Processing: Level-2A BOA (Not a continuous live feed)."
+                            ),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                         )
@@ -1262,9 +1280,11 @@ fun VegetationHealthModule() {
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricChip(if (isTa) "பயிர் வளர்ச்சி" else "Canopy Vigor", String.format(java.util.Locale.US, "%.3f", record?.ndviValue ?: 0.724), Modifier.weight(1f))
+                    val vigorDisplay = measuredNdvi?.let { String.format(java.util.Locale.US, "%.3f", it) }
+                        ?: (if (isTa) "கிடைக்கவில்லை" else "Unavailable")
+                    MetricChip(if (isTa) "பயிர் வளர்ச்சி" else "Canopy Vigor", vigorDisplay, Modifier.weight(1f))
                     MetricChip(if (isTa) "கண்காணிப்பு" else "Observation", acqDate, Modifier.weight(1f))
-                    MetricChip(if (isTa) "செயலாக்கம்" else "Processing", "Level-2A BOA", Modifier.weight(1f))
+                    MetricChip(if (isTa) "நிலை" else "Data Mode", if (hasMeasuredNdvi) "Level-2A BOA" else "Metadata Only", Modifier.weight(1f))
                 }
             }
         }
@@ -1374,9 +1394,11 @@ fun SoilMoistureModule() {
                     }
                 }
 
+                val obsDate = sm?.recordedAt?.take(10)?.takeIf { it.isNotBlank() } ?: (if (isTa) "இன்று (NWP)" else "Today (NWP)")
+                val dataSourceLabel = sm?.dataSource?.takeIf { it.isNotBlank() } ?: "Open-Meteo NWP Root-Zone Model"
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (isTa) "செயற்கைக்கோள் படம்: 2026-10-11 (டைல்: T44PMV · தமிழ்நாடு)" else "Satellite Image Date: 2026-10-11 (Pass Tile: T44PMV · Tamil Nadu)",
+                    text = if (isTa) "மாதிரி ஆதாரம்: $dataSourceLabel ($obsDate)" else "Model Source: $dataSourceLabel ($obsDate)",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1404,9 +1426,15 @@ fun SoilMoistureModule() {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(if (isTa) "உழவர் பரிந்துரை" else "Farmer Recommendation", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
                         Spacer(modifier = Modifier.height(4.dp))
+                        val localizedAdvice = when {
+                            isLoadingTelemetry -> if (isTa) "மண் ஈரப்பதம் புதுப்பிக்கப்படுகிறது..." else "Synchronizing modelled root-zone soil moisture..."
+                            sm == null -> if (isTa) "தகவல் தற்காலிகமாக கிடைக்கவில்லை." else "Soil moisture model data temporarily unavailable."
+                            moistureVal >= 50.0 -> if (isTa) "மதிப்பிடப்பட்ட வேர் மண்டல ஈரப்பதம் ${moistureVal.toInt()}% (போதுமான அளவு). உடனடி பாசனம் தேவையில்லை. வரப்பைச் சரிபார்க்கவும்." else (sm.wateringAdvice.takeIf { it.isNotBlank() } ?: "Modelled root-zone moisture is ${moistureVal.toInt()}% (Optimal). No immediate irrigation required.")
+                            moistureVal >= 30.0 -> if (isTa) "மதிப்பிடப்பட்ட ஈரப்பதம் ${moistureVal.toInt()}% (மிதமானது). அடுத்த 48 மணி நேரத்தில் பாசனம் திட்டமிடவும்." else (sm.wateringAdvice.takeIf { it.isNotBlank() } ?: "Estimated soil moisture is ${moistureVal.toInt()}% (Moderate). Plan irrigation within 48 hours.")
+                            else -> if (isTa) "மதிப்பிடப்பட்ட ஈரப்பதம் ${moistureVal.toInt()}% (குறைவு). நாளை காலை 8:30 மணிக்குள் பாசனம் செய்யவும்." else (sm.wateringAdvice.takeIf { it.isNotBlank() } ?: "Root-zone moisture is ${moistureVal.toInt()}% (Deficit). Schedule early morning irrigation.")
+                        }
                         Text(
-                            text = if (isTa) "மதிப்பிடப்பட்ட மேல்மண் ஈரப்பதம் ${moistureVal.toInt()}% (லேசான பற்றாக்குறை) மற்றும் இலை நீர்ப்பிடிப்பு சற்று குறைவாக உள்ளது. பம்புகளை இயக்குவதற்கு முன் மண்ணில் 10-15 செமீ ஆழத்தில் பரிசோதிக்கவும். வறண்டிருந்தால், நாளை காலை 8:30 மணிக்குள் பாசனம் செய்யவும்."
-                                   else "Estimated Topsoil Moisture is ${moistureVal.toInt()}% (Mild Deficit) and leaf hydration is slightly low. Check the soil 10–15 cm deep with a trowel before starting pumps. If dry, plan an early morning watering tomorrow before 8:30 AM.",
+                            text = localizedAdvice,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 17.sp
@@ -1419,15 +1447,15 @@ fun SoilMoistureModule() {
                 ExpandableScientificDetails {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (isTa) "• இலைப்பரப்பு NDMI குறியீடு = (B8A - B11) / (B8A + B11) = 0.076. சென்டினல்-2 SWIR பட்டைகள் மூலம் இலை நீர் உறிஞ்சுதலை அளவிடுகிறது."
-                                   else "• Canopy NDMI (Normalized Difference Moisture Index) = (B8A - B11) / (B8A + B11) = 0.076. Measures leaf water absorption via Sentinel-2 SWIR bands.",
+                            text = if (isTa) "• வேர் மண்டல ஈரப்பதம் Open-Meteo எண் கணித மாதிரி மற்றும் நில மண் வகை (USDA AWC) மூலம் கணக்கிடப்படுகிறது."
+                                   else "• Root-zone Available Water Capacity (AWC%) is modelled from Open-Meteo NWP land-surface physics and field soil hydraulics.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                             lineHeight = 15.sp
                         )
                         Text(
-                            text = if (isTa) "• மண் ஈரப்பதம் மல்டிஸ்பெக்ட்ரல் நீர் உறிஞ்சுதல் பிரதிபலிப்பிலிருந்து கணக்கிடப்படுகிறது. C-band SAR ரேடார் ஊடுருவல் 0-5 செமீ அடுக்குடன் மட்டுப்படுத்தப்பட்டுள்ளது."
-                                   else "• Soil moisture proxy is derived from multispectral water absorption reflection. C-band SAR radar penetration (EOS-04/Sentinel-1) is limited to 0–5 cm dielectric skin layer.",
+                            text = if (isTa) "• நேரடி SAR C-band ரேடார் (EOS-04) ஊடுருவல் 0-5 செமீ மேல் அடுக்குக்கு மட்டுமே உரியது; அளவுத்திருத்தப்பட்ட பின்னரே நேரடி செயற்கைக்கோள் அளவீடாகக் காட்டப்படும்."
+                                   else "• Direct C-band SAR penetration (EOS-04/Sentinel-1) is limited to 0–5 cm skin layer; uncalibrated SAR soil moisture is never fabricated as field measurement.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                             lineHeight = 15.sp
@@ -1437,9 +1465,14 @@ fun SoilMoistureModule() {
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricChip(if (isTa) "பயிர் நீர் நிலை" else "Crop Water Status", "NDMI 0.08", Modifier.weight(1f))
-                    MetricChip(if (isTa) "மண் மதிப்பீடு" else "Soil Estimate", "${moistureVal.toInt()}%", Modifier.weight(1f))
-                    MetricChip(if (isTa) "ஸ்கேன் தேதி" else "Scan Date", if (isTa) "அக் 11, 2026" else "Oct 11, 2026", Modifier.weight(1f))
+                    val statusChipVal = when {
+                        moistureVal >= 50.0 -> if (isTa) "போதுமானது" else "Optimal"
+                        moistureVal >= 30.0 -> if (isTa) "மிதமானது" else "Moderate"
+                        else -> if (isTa) "குறைவு" else "Deficit"
+                    }
+                    MetricChip(if (isTa) "மண் நிலை" else "Water Status", statusChipVal, Modifier.weight(1f))
+                    MetricChip(if (isTa) "மண் மதிப்பீடு" else "NWP Model", "${moistureVal.toInt()}%", Modifier.weight(1f))
+                    MetricChip(if (isTa) "புதுப்பிப்பு" else "Model Date", obsDate, Modifier.weight(1f))
                 }
             }
         }

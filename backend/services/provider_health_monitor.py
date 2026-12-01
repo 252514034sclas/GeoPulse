@@ -146,7 +146,18 @@ class ProviderHealthMonitor:
         t0 = time.time()
         try:
             with httpx.Client(timeout=6.0) as client:
-                resp = client.get("https://power.larc.nasa.gov/api/system/manager/version")
+                resp = client.get(
+                    "https://power.larc.nasa.gov/api/temporal/daily/point",
+                    params={
+                        "parameters": "T2M",
+                        "community": "AG",
+                        "longitude": 79.13,
+                        "latitude": 10.78,
+                        "start": "20261120",
+                        "end": "20261120",
+                        "format": "JSON",
+                    },
+                )
                 duration_ms = (time.time() - t0) * 1000.0
                 if resp.status_code == 200:
                     cls.record_success(
