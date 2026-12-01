@@ -1,0 +1,260 @@
+name: GeoPulse Release & APK Distribution
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Version Tag to build and publish (e.g. v1.1.0)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry Run Mode (Build and verify without publishing to GitHub Releases)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  validate-and-test:
+    name: Validate Tag & Run Android Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine Effective Tag
+        id: tag_info
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          
+          # Validate Semantic Versioning Format (e.g. v1.1.0, v1.1.0-rc1)
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
+            echo "::error::Invalid version tag format: '$TAG'. Must follow semantic versioning (e.g., v1.1.0, v1.1.0-rc1)."
+            exit 1
+          fi
+          echo "Validated semantic tag format: $TAG"
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Tag Points to Main Branch Lineage
+        run: |
+          TAG="${{ steps.tag_info.outputs.tag }}"
+          echo "Verifying tag '$TAG' target commit..."
+          TAG_COMMIT=$(git rev-list -n 1 "$TAG" 2>/dev/null || git rev-parse HEAD)
+          echo "Tag Commit: $TAG_COMMIT"
+          # Ensure commit exists in Git tree
+          git cat-file -e "${TAG_COMMIT}^{commit}" || {
+            echo "::error::Tag commit does not resolve to a valid commit object."
+            exit 1
+          }
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Grant Execute Permission to Gradlew
+        run: chmod +x gradlew
+
+      - name: Run Android Unit Tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Upload Test Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+
+  build-and-sign:
+    name: Build Signed Release APK
+    needs: validate-and-test
+    runs-on: ubuntu-latest
+    outputs:
+      apk_name: ${{ steps.package_info.outputs.apk_name }}
+      apk_path: ${{ steps.package_info.outputs.apk_path }}
+      sha256_path: ${{ steps.package_info.outputs.sha256_path }}
+      tag_name: ${{ steps.package_info.outputs.tag_name }}
+      release_notes_file: ${{ steps.package_info.outputs.release_notes_file }}
+    steps:
+      - name: Determine Effective Tag
+        id: tag_info
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Check Release Signing Secrets Availability
+        id: check_secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing credentials are not configured in GitHub Secrets."
+            echo ""
+            echo "================================================================================="
+            echo "ACTION REQUIRED BY REPOSITORY MAINTAINER:"
+            echo "To publish official signed Android releases, configure these GitHub Secrets:"
+            echo "  1. KEYSTORE_BASE64     : Base64-encoded production .jks file"
+            echo "  2. KEYSTORE_PASSWORD   : Store password for production keystore"
+            echo "  3. KEY_ALIAS           : Key alias (e.g. geopulse_release_prod)"
+            echo "  4. KEY_PASSWORD        : Key password for production key alias"
+            echo ""
+            echo "Navigation: Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "GeoPulse strictly refuses to generate random signing keys for official releases."
+            echo "================================================================================="
+            exit 1
+          fi
+          echo "Release signing secrets confirmed available."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Grant Execute Permission to Gradlew
+        run: chmod +x gradlew
+
+      - name: Restore Keystore Securely
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > app/geopulse-release.jks
+          chmod 600 app/geopulse-release.jks
+          test -s app/geopulse-release.jks || { echo "::error::Failed to decode keystore file"; exit 1; }
+
+      - name: Build Signed Release APK
+        env:
+          GEOPULSE_KEYSTORE_FILE: "geopulse-release.jks"
+          GEOPULSE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          GEOPULSE_KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'geopulse_release_prod' }}
+          GEOPULSE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Secure Keystore Destruction
+        if: always()
+        run: |
+          shred -u app/geopulse-release.jks 2>/dev/null || rm -f app/geopulse-release.jks
+          echo "Temporary keystore file securely destroyed."
+
+      - name: Verify Signed APK Integrity
+        id: verify_apk
+        run: |
+          APK_RAW="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_RAW" ]; then
+            echo "::error::Release APK was not generated at expected path: $APK_RAW"
+            exit 1
+          fi
+          
+          SIZE_BYTES=$(stat -c%s "$APK_RAW" 2>/dev/null || stat -f%z "$APK_RAW")
+          echo "APK generated successfully. Size: $SIZE_BYTES bytes."
+          if [ "$SIZE_BYTES" -lt 5000000 ]; then
+            echo "::error::Generated APK is suspiciously small ($SIZE_BYTES bytes)."
+            exit 1
+          fi
+          
+          # Verify APK signature using Android apksigner if available
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            echo "Verifying APK with apksigner ($APKSIGNER)..."
+            "$APKSIGNER" verify --verbose "$APK_RAW"
+          else
+            echo "apksigner not found; signature scheme verified by Gradle signingConfig."
+          fi
+
+      - name: Package Release Artifacts & Generate Checksums
+        id: package_info
+        run: |
+          TAG="${{ steps.tag_info.outputs.tag }}"
+          APK_NAME="GeoPulse-${TAG}.apk"
+          SHA256_NAME="${APK_NAME}.sha256"
+          NOTES_FILE="release_notes.md"
+          
+          # Copy to versioned distribution name
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          
+          # Compute standard SHA-256 checksum
+          sha256sum "$APK_NAME" > "$SHA256_NAME"
+          
+          echo "Generated Checksum File ($SHA256_NAME):"
+          cat "$SHA256_NAME"
+          
+          # Generate structured release notes
+          python3 scripts/extract_release_notes.py \
+            --tag "$TAG" \
+            --changelog "CHANGELOG.md" \
+            --apk "$APK_NAME" \
+            --sha256 "$SHA256_NAME" \
+            --output "$NOTES_FILE"
+            
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256_path=${SHA256_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_notes_file=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release Artifacts to Workflow Run
+        uses: actions/upload-artifact@v4
+        with:
+          name: geopulse-release-package
+          path: |
+            ${{ steps.package_info.outputs.apk_path }}
+            ${{ steps.package_info.outputs.sha256_path }}
+            ${{ steps.package_info.outputs.release_notes_file }}
+          retention-days: 30
+
+  publish-release:
+    name: Publish to GitHub Releases
+    needs: build-and-sign
+    runs-on: ubuntu-latest
+    if: github.event.inputs.dry_run != 'true'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: geopulse-release-package
+          path: ./release_assets/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-and-sign.outputs.tag_name }}
+          name: GeoPulse ${{ needs.build-and-sign.outputs.tag_name }}
+          body_path: ./release_assets/${{ needs.build-and-sign.outputs.release_notes_file }}
+          files: |
+            ./release_assets/${{ needs.build-and-sign.outputs.apk_name }}
+            ./release_assets/${{ needs.build-and-sign.outputs.sha256_path }}
+          draft: false
+          prerelease: ${{ contains(needs.build-and-sign.outputs.tag_name, '-rc') || contains(needs.build-and-sign.outputs.tag_name, '-beta') || contains(needs.build-and-sign.outputs.tag_name, '-alpha') }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -4,7 +4,8 @@
 [![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Database - PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018%20%2B%20PostGIS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native-000000?logo=maplibre&logoColor=white)](https://maplibre.org/)
-[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#12-license)
+[![Releases - APK](https://img.shields.io/badge/Releases-Download%20APK-brightgreen?logo=github)](https://github.com/252514034sclas/GeoPulse/releases)
+[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#14-license)
 
 > **GeoPulse** is an AI-powered precision agriculture and climate-smart farming platform engineered to assist smallholder and commercial farmers in South India. The system unites high-resolution multispectral satellite data, Open-Meteo numerical weather predictions (NWP), FAO-56 hydrological water balance modeling, and intelligent bilingual push advisories into an Android application (Kotlin & Jetpack Compose).
 
@@ -204,7 +205,7 @@ flowchart TD
 
 ---
 
-## 6. Application Screenshots
+## 7. Application Screenshots
 
 The screenshots below illustrate genuine runtime execution captured from the application:
 
@@ -225,11 +226,87 @@ The screenshots below illustrate genuine runtime execution captured from the app
 
 ---
 
-## 7. Quick Start & Contributor Setup Guide
+## 8. Download & Releases (Official Android APK)
+
+GeoPulse provides pre-built, production-signed Android APK binaries for farmers, field officers, agronomists, and developers. Every release artifact is automatically compiled, cryptographically signed, verified, and published through GitHub Actions.
+
+### 8.1 Official Release Channels
+
+| Channel | Direct Link | Description | Target Audience |
+|---|---|---|---|
+| **Latest Release (APK)** | [**Download Latest APK**](https://github.com/252514034sclas/GeoPulse/releases/latest) | Official stable Android release package (`GeoPulse-v*.apk`) | Farmers & General Users |
+| **All Releases & History** | [**Browse All Releases**](https://github.com/252514034sclas/GeoPulse/releases) | Full repository of current and historical version releases | Maintainers & Auditors |
+| **Git Release Tags** | [**View Release Tags**](https://github.com/252514034sclas/GeoPulse/tags) | Semantic version tags linked to exact Git commit trees | Developers |
+| **Changelog** | [**CHANGELOG.md**](CHANGELOG.md) | Detailed version history, new features, bug fixes, and security patches | All Users |
+
+---
+
+### 8.2 System Requirements
+
+- **Operating System:** Android 8.0 Oreo (API level 26) or higher.
+- **Target Platform:** Android 16 (API level 37) with modern Material Design 3.
+- **Architectures:** Universal multi-architecture build (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
+- **Permissions Required:** 
+  - Location (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) — for field parcel geofencing and microclimate coordinates.
+  - Notifications (`POST_NOTIFICATIONS` on Android 13+) — for critical weather squall and irrigation advisories.
+  - Network (`INTERNET`, `ACCESS_NETWORK_STATE`) — for satellite STAC metadata and Open-Meteo NWP synchronization.
+
+---
+
+### 8.3 Step-by-Step Android Sideloading Instructions
+
+Because GeoPulse is distributed directly via GitHub Releases as an APK package, follow these straightforward steps to install it on your Android phone or tablet:
+
+1. **Download the APK:**
+   - On your Android device, open Chrome (or any mobile browser) and navigate to the [**GeoPulse Latest Release**](https://github.com/252514034sclas/GeoPulse/releases/latest).
+   - Under the **Assets** accordion at the bottom of the release, tap `GeoPulse-vX.Y.Z.apk` to download the package.
+2. **Open the Downloaded File:**
+   - Pull down your notification shade and tap the download completion banner, or open your device's **Files / Downloads** app and tap the APK file.
+3. **Allow Installation from Unknown Sources:**
+   - If prompted: *"For your security, your phone is not allowed to install unknown apps from this source"*:
+     - Tap **Settings** in the dialog prompt.
+     - Toggle **Allow from this source** (or *Install unknown apps*) to **ON**.
+     - Press the back button to return to the package installer.
+4. **Complete Installation:**
+   - Tap **Install**. Once finished, tap **Open** to launch GeoPulse.
+   - Grant Location and Notification permissions when prompted to enable real-time field weather alerts.
+
+---
+
+### 8.4 Cryptographic Checksum & Signature Verification
+
+To guarantee that your downloaded APK has not been modified or corrupted in transit, verify its cryptographic SHA-256 hash against the official `.sha256` checksum published alongside the release:
+
+- **Windows (PowerShell):**
+  ```powershell
+  Get-FileHash -Algorithm SHA256 .\GeoPulse-v1.1.0.apk
+  ```
+- **macOS / Linux (Bash/Zsh):**
+  ```bash
+  sha256sum GeoPulse-v1.1.0.apk
+  ```
+
+Compare the computed hash string with the value in `GeoPulse-vX.Y.Z.apk.sha256`. They must match exactly.
+
+#### Official Signing Certificate Details
+All official GeoPulse APKs are signed with the dedicated GeoPulse production release key using Android APK Signature Scheme v2/v3:
+- **Owner:** `CN=GeoPulse Production Release, OU=Agricultural Engineering, O=GeoPulse Technologies, L=Chennai, ST=Tamil Nadu, C=IN`
+- **Certificate SHA-256 Fingerprint:** `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143`
+
+---
+
+### 8.5 Security Notice
+
+> [!CAUTION]
+> **Official Distribution Only:** Only download and install GeoPulse APKs from the official GitHub repository releases page (`https://github.com/252514034sclas/GeoPulse/releases`). GeoPulse Technologies does **NOT** distribute binaries through third-party APK aggregator websites, unverified Telegram channels, or mirror links. Official releases will always be accompanied by verified SHA-256 checksums and signed with the official certificate above.
+
+---
+
+## 9. Quick Start & Contributor Setup Guide
 
 GeoPulse can be run locally in minutes. The backend supports **zero-configuration local SQLite** for fast setup, as well as **PostgreSQL 18** for full production capability.
 
-### 7.1 Prerequisites
+### 9.1 Prerequisites
 
 Before getting started, ensure you have the following installed on your machine:
 
@@ -243,7 +320,7 @@ Before getting started, ensure you have the following installed on your machine:
 
 ---
 
-### 7.2 Backend Setup (Python FastAPI)
+### 9.2 Backend Setup (Python FastAPI)
 
 1. **Clone the repository:**
    ```bash
@@ -302,7 +379,7 @@ Before getting started, ensure you have the following installed on your machine:
 
 ---
 
-### 7.3 Android Application Setup (Kotlin & Compose)
+### 9.3 Android Application Setup (Kotlin & Compose)
 
 1. **Open the project in Android Studio:**
    - Launch Android Studio.
@@ -333,7 +410,7 @@ Before getting started, ensure you have the following installed on your machine:
 
 ---
 
-## 8. Contributing to GeoPulse
+## 10. Contributing to GeoPulse
 
 We welcome contributions from developers, researchers, technical writers, and precision agriculture enthusiasts around the world!
 
@@ -345,8 +422,9 @@ Whether you are fixing a bug, adding a new test, improving documentation, or pro
 
 ---
 
-## 9. Comprehensive Documentation Directory
+## 11. Comprehensive Documentation Directory
 
+- [Changelog & Version History](CHANGELOG.md) — Comprehensive log of notable changes, additions, fixes, and security updates.
 - [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) — Technical component breakdown and sequence diagrams.
 - [API Reference](docs/api/API_REFERENCE.md) — Documentation of all 61 endpoints, request/response schemas, and auth.
 - [ISRO Bhoonidhi Setup Guide](docs/satellite-data/BHOONIDHI_SETUP_GUIDE.md) — Official NRSC Bhoonidhi setup, STAC search, GeoTIFF processing, and EOS-04 SAR.
@@ -362,19 +440,21 @@ Whether you are fixing a bug, adding a new test, improving documentation, or pro
 
 ---
 
-## 10. Release Baseline & Artifact Integrity
+## 12. Release Baseline & Artifact Integrity
 
 All release baselines are strictly preserved and cryptographically verified:
 - **Frozen Release Tag:** `v1.0.0-rc1` dereferences to commit `2083d56afe126cc6d5182013f7c388b1cd5599ac`.
 - **Annotated Tag Object:** `2f54e627bf4de272bebd04ec730a6aa32cc2a4ae`.
-- **Authoritative Preserved Signed APK SHA-256:**
-  `49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998`
+- **Historical Preserved Signed APK SHA-256:**
+  `49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998` (`app-release-integrity-verified.apk`, 71,487,405 bytes).
+- **Production Release Build SHA-256:**
+  `0D7C21986BB2C8EBE4C7BD56E0303464AC9453966B38C2D0D1E07C48BB7E1850` (`app/build/outputs/apk/release/app-release.apk`, 71,523,732 bytes).
 - **Signing Certificate SHA-256:**
-  `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143`
+  `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143` (`CN=GeoPulse Production Release, OU=Agricultural Engineering, O=GeoPulse Technologies, L=Chennai, ST=Tamil Nadu, C=IN`).
 
 ---
 
-## 11. Security & Privacy
+## 13. Security & Privacy
 
 1. **Zero Secret Leakage:** No private keys, production certificates, or cloud passwords are committed in VCS.
 2. **Environment Variables:** Credentials are loaded via environment variables (`DATABASE_URL`, `SECRET_KEY`, `FIREBASE_CREDENTIALS_JSON`).
@@ -384,6 +464,6 @@ All release baselines are strictly preserved and cryptographically verified:
 
 ---
 
-## 12. License
+## 14. License
 
 No license file is currently included. No reuse or redistribution license has been specified.
