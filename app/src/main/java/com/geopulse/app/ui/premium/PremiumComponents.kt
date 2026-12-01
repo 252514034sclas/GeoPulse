@@ -1066,25 +1066,25 @@ private fun QuickActionsSection(
     // 6 Primary Daily Operations Tools (Never overwhelming)
     val primaryTools = remember {
         listOf(
-            HubTileItem("Watering Advice", "Next in 3 days", Icons.Default.WaterDrop, colors.blue, Screen13Activity::class.java),
-            HubTileItem("Crop Health", "Optimal vigor · 84%", Icons.Default.Eco, colors.lime, Screen11Activity::class.java),
-            HubTileItem("Weather Forecast", "28°C · Safe to Spray", Icons.Default.WbSunny, colors.amber, Screen14Activity::class.java),
-            HubTileItem("Fertilizer Guide", "Urea 45 kg/ac needed", Icons.Default.Spa, colors.emerald, Screen20Activity::class.java),
-            HubTileItem("Pest Advisory", "Low risk · Neem spray", Icons.Default.BugReport, colors.coral, Screen15Activity::class.java),
-            HubTileItem("Mandi Prices", "Corn ₹2,380/Q · Steady", Icons.AutoMirrored.Filled.TrendingUp, colors.lime, Screen27Activity::class.java)
+            HubTileItem("Watering Advice", "Irrigation scheduling", Icons.Default.WaterDrop, colors.blue, Screen13Activity::class.java),
+            HubTileItem("Crop Health", "NDVI & canopy vigor", Icons.Default.Eco, colors.lime, Screen11Activity::class.java),
+            HubTileItem("Weather Forecast", "Forecast & spray window", Icons.Default.WbSunny, colors.amber, Screen14Activity::class.java),
+            HubTileItem("Fertilizer Guide", "Crop-specific dosage", Icons.Default.Spa, colors.emerald, Screen20Activity::class.java),
+            HubTileItem("Pest Advisory", "Scouting & control", Icons.Default.BugReport, colors.coral, Screen15Activity::class.java),
+            HubTileItem("Mandi Prices", "APMC wholesale rates", Icons.AutoMirrored.Filled.TrendingUp, colors.lime, Screen27Activity::class.java)
         )
     }
 
     // Additional Specialized Tools (Cleanly accessible when needed)
     val secondaryTools = remember {
         listOf(
-            HubTileItem("Yield Predictor", "35 Q/ac (+8.4%)", Icons.Default.Assessment, colors.lime, Screen16Activity::class.java),
+            HubTileItem("Yield Predictor", "Field-based estimate", Icons.Default.Assessment, colors.lime, Screen16Activity::class.java),
             HubTileItem("GPS Boundary", "Verify Perimeter", Icons.Default.Place, colors.amber, Screen17Activity::class.java),
-            HubTileItem("Crop Calendar", "Tasseling (Day 48)", Icons.Default.CalendarToday, colors.blue, Screen18Activity::class.java),
-            HubTileItem("Field Plowing", "Workable soil", Icons.Default.Agriculture, colors.amber, Screen19Activity::class.java),
-            HubTileItem("Farm Budget", "+₹23.5k/ac profit", Icons.Default.AttachMoney, colors.emerald, Screen22Activity::class.java),
+            HubTileItem("Crop Calendar", "Stage & operations", Icons.Default.CalendarToday, colors.blue, Screen18Activity::class.java),
+            HubTileItem("Field Plowing", "Soil workability", Icons.Default.Agriculture, colors.amber, Screen19Activity::class.java),
+            HubTileItem("Farm Budget", "Track expenses", Icons.Default.AttachMoney, colors.emerald, Screen22Activity::class.java),
             HubTileItem("Kisan Helpline", "1800-180-1551", Icons.Default.Phone, colors.emerald, Screen26Activity::class.java),
-            HubTileItem("Alert Center", "Rain Friday", Icons.Default.Warning, colors.coral, Screen28Activity::class.java),
+            HubTileItem("Alert Center", "Weather & field alerts", Icons.Default.Warning, colors.coral, Screen28Activity::class.java),
             HubTileItem("Organic Soil", "Compost & Biochar", Icons.Default.Spa, colors.lime, Screen25Activity::class.java)
         )
     }
