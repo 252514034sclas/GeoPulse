@@ -323,17 +323,17 @@ data class GisZone(
     val offsetFraction: Offset,
     val polygonPoints: List<Offset> = emptyList(),
     val geoPoints: List<LatLng> = emptyList(),
-    val irrigationVerdict: String = "NO IRRIGATION NEEDED",
+    val irrigationVerdict: String = "Not available",
     val irrigationDepthMm: Double = 0.0,
     val irrigationVolumeLitres: Long = 0L,
     val irrigationVolumeM3: Double = 0.0,
-    val seedVariety: String = "DKC 9108 (Bio-Seed)",
-    val seedRateKgHa: Double = 20.0,
-    val totalSeedKg: Double = 974.0,
-    val approxBags: String = "39 bags (25kg)",
-    val spraySafe: Boolean = true,
-    val sprayExplanation: String = "Wind calm at 8.5 km/h · Rain chance 0% · Safe today",
-    val source: String = "Sentinel-2 L2A (10m) · Copernicus & ISRO"
+    val seedVariety: String = "Not available",
+    val seedRateKgHa: Double = 0.0,
+    val totalSeedKg: Double = 0.0,
+    val approxBags: String = "Not available",
+    val spraySafe: Boolean = false,
+    val sprayExplanation: String = "Live spray window unavailable",
+    val source: String = "Source unavailable"
 )
 
 val initialGisZones: List<GisZone> = emptyList()
@@ -728,8 +728,8 @@ fun FullGisMapTab(
                                                             acreage = "${String.format(java.util.Locale.US, "%.1f", finalAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", finalHa)} ha)",
                                                             hectares = finalHa,
                                                             crop = newField?.cropType ?: "Corn (Dent)",
-                                                            cropHealth = "82% (Good)",
-                                                            moisture = "70%",
+                                                            cropHealth = "Pending satellite pass",
+                                                            moisture = "Pending weather sync",
                                                             status = "Registered",
                                                             offsetFraction = Offset(0.5f, 0.5f),
                                                             polygonPoints = emptyList(),
@@ -742,8 +742,8 @@ fun FullGisMapTab(
                                                             seedRateKgHa = sow.seedRatePerHaKg,
                                                             totalSeedKg = kotlin.math.round(sow.seedRatePerHaKg * finalHa * 10.0) / 10.0,
                                                             approxBags = "${kotlin.math.ceil((sow.seedRatePerHaKg * finalHa) / 25.0).toInt()} bags (25kg)",
-                                                            spraySafe = true,
-                                                            sprayExplanation = "Calm winds · Safe foliar spraying window",
+                                                            spraySafe = false,
+                                                            sprayExplanation = "Open Weather for live spray window",
                                                             source = "Farmer Drawn Boundary · MapLibre Geodesic Engine"
                                                         )
 
@@ -1031,7 +1031,7 @@ fun FullGisMapTab(
                                         subtitle = "NDVI vegetative index: ${currentZone.cropHealth} · Canopy health",
                                         icon = Icons.Default.Eco,
                                         iconTint = EmeraldPrimary,
-                                        badge = "Live Sentinel-2",
+                                        badge = "Satellite record",
                                         onClick = onVegetationClick
                                     )
 
