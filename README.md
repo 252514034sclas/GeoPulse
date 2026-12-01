@@ -356,6 +356,12 @@ Before getting started, ensure you have the following installed on your machine:
    - **Windows:** `copy .env.example .env`
    - **macOS / Linux:** `cp .env.example .env`
 
+   Generate a unique JWT signing key and place it in `SECRET_KEY` in your local `.env` file:
+   ```bash
+   python -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+   The API intentionally refuses to start with a blank or example signing key.
+
    > [!TIP]
    > For quick local development without installing PostgreSQL, leave `DATABASE_URL=sqlite:///./geopulse.db` in `.env`. The database will be created automatically on startup!
 
