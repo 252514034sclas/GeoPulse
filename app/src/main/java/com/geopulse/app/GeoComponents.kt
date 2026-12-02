@@ -1677,6 +1677,7 @@ fun WeatherSprayingModule() {
     var selectedField by remember { mutableStateOf<FieldDto?>(null) }
     var weather by remember { mutableStateOf<com.geopulse.app.network.WeatherDto?>(null) }
     var sprayWindow by remember { mutableStateOf<com.geopulse.app.network.SprayWindowDto?>(null) }
+    var weatherHistory by remember { mutableStateOf<com.geopulse.app.network.WeatherHistoryDto?>(null) }
     var isLoadingFields by remember { mutableStateOf(true) }
     var isLoadingTelemetry by remember { mutableStateOf(false) }
 
@@ -1698,6 +1699,7 @@ fun WeatherSprayingModule() {
         try {
             weather = repo.getCurrentWeather(fieldId = field?.id)
             sprayWindow = repo.getSprayWindow(fieldId = field?.id)
+            weatherHistory = field?.id?.let { repo.getWeatherHistory(it, 7) }
         } catch (_: Exception) {
         } finally {
             isLoadingTelemetry = false
@@ -1814,6 +1816,152 @@ fun WeatherSprayingModule() {
                 MetricChip(if (isTa) "மேகமூட்டம்" else "Cloud Cover", cloudStr, Modifier.weight(1f))
             }
 
+            val hourly = weather?.hourlyForecast.orEmpty()
+            if (hourly.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "அடுத்த 24 மணிநேரம்" else "Next 24 Hours",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    hourly.forEach { h ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                Text(
+                                    h.time.substringAfter("T", h.time).take(5),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    h.temperatureC?.let { "${it.toInt()}°C" } ?: "--",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    h.precipitationProbabilityPct?.let { "${it.toInt()}%" } ?: "--",
+                                    fontSize = 9.5.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val daily = weather?.dailyForecast.orEmpty()
+            if (daily.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "7-நாள் முன்னறிவிப்பு" else "7-Day Forecast",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                daily.forEach { d ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            d.date.takeLast(5),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        Text(
+                            if (isTa) (d.conditionTextTa ?: d.conditionText ?: "--") else (d.conditionText ?: "--"),
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${d.tempMinC?.toInt() ?: "--"}° / ${d.tempMaxC?.toInt() ?: "--"}°",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                        Text(
+                            d.precipitationSumMm?.let { "${String.format(java.util.Locale.US, "%.1f", it)} mm" } ?: "--",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(0.7f)
+                        )
+                    }
+                }
+            }
+
+            val historyDays = weatherHistory?.daily.orEmpty()
+            if (historyDays.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "கடந்த 7 நாட்கள் (ERA5)" else "Past 7 Days (ERA5)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    weatherHistory?.dataProvenance
+                        ?: "ERA5 / ERA5-Land reanalysis; not an in-situ weather station measurement.",
+                    fontSize = 9.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    lineHeight = 13.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                historyDays.forEach { d ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            d.date.takeLast(5),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        Text(
+                            if (isTa) (d.conditionTextTa ?: d.conditionText ?: "--") else (d.conditionText ?: "--"),
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${d.tempMinC?.toInt() ?: "--"}° / ${d.tempMaxC?.toInt() ?: "--"}°",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                        Text(
+                            d.precipitationSumMm?.let { "${String.format(java.util.Locale.US, "%.1f", it)} mm" } ?: "--",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(0.7f)
+                        )
+                    }
+                }
+            }
+
             val freshness = weather?.dataFreshnessLabel
             if (!freshness.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1849,7 +1997,7 @@ fun PestAdvisoryModule() {
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Text("Early warning based on weather humidity and crop stress zones.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("General scouting and integrated pest management guidance. Not a field-specific risk measurement.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -1869,13 +2017,13 @@ fun PestAdvisoryModule() {
 
                 Column(modifier = Modifier.padding(12.dp)) {
 
-                    Text("Fall Armyworm & Leaf Spot: Low-to-Medium Risk", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = GoldAccent)
+                    Text("Field scouting guidance (not a measured pest risk)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = GoldAccent)
 
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
 
-                        "Inspect under-leaf canopy in Field 2 for small pinholes. Organic remedy: Spray 5ml Neem oil per liter of water in early morning. Keep beneficial ladybugs unharmed.",
+                        "Inspect under-leaf canopy for pinholes, lesions, or insect frass. If pest pressure is confirmed, follow your local agricultural extension (KVK / TNAU) recommendation. Organic option: neem oil 5 ml per litre in early morning; avoid spraying during rain or high wind.",
 
                         fontSize = 12.sp,
 
@@ -1895,11 +2043,11 @@ fun PestAdvisoryModule() {
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 
-                MetricChip("Pest Risk", "Low", Modifier.weight(1f))
+                MetricChip("Source", "TNAU / ICAR", Modifier.weight(1f))
 
-                MetricChip("Fungal Risk", "Negative", Modifier.weight(1f))
+                MetricChip("Action", "Field scouting", Modifier.weight(1f))
 
-                MetricChip("Remedy", "Neem Bio-Spray", Modifier.weight(1f))
+                MetricChip("Spray check", "Weather tab", Modifier.weight(1f))
 
             }
 

@@ -92,7 +92,36 @@ data class WeatherDto(
     @SerializedName("is_cached") val isCached: Boolean? = null,
     @SerializedName("is_model_forecast") val isModelForecast: Boolean? = null,
     @SerializedName("data_freshness_label") val dataFreshnessLabel: String? = null,
-    @SerializedName("spray_advice_ta") val sprayAdviceTa: String? = null
+    @SerializedName("spray_advice_ta") val sprayAdviceTa: String? = null,
+    @SerializedName("hourly_forecast") val hourlyForecast: List<HourlyForecastDto> = emptyList(),
+    @SerializedName("daily_forecast") val dailyForecast: List<DailyForecastDto> = emptyList()
+)
+
+data class HourlyForecastDto(
+    val time: String,
+    @SerializedName("temperature_c") val temperatureC: Double? = null,
+    @SerializedName("precipitation_mm") val precipitationMm: Double? = null,
+    @SerializedName("precipitation_prob_pct") val precipitationProbabilityPct: Double? = null,
+    @SerializedName("wind_speed_kmh") val windSpeedKmh: Double? = null,
+    @SerializedName("condition_text") val conditionText: String? = null,
+    @SerializedName("condition_text_ta") val conditionTextTa: String? = null
+)
+
+data class DailyForecastDto(
+    val date: String,
+    @SerializedName("temp_max_c") val tempMaxC: Double? = null,
+    @SerializedName("temp_min_c") val tempMinC: Double? = null,
+    @SerializedName("precipitation_sum_mm") val precipitationSumMm: Double? = null,
+    @SerializedName("precipitation_probability_pct") val precipitationProbabilityPct: Double? = null,
+    @SerializedName("condition_text") val conditionText: String? = null,
+    @SerializedName("condition_text_ta") val conditionTextTa: String? = null
+)
+
+data class WeatherHistoryDto(
+    val status: String? = null,
+    @SerializedName("field_id") val fieldId: Int? = null,
+    @SerializedName("data_provenance") val dataProvenance: String? = null,
+    val daily: List<DailyForecastDto> = emptyList()
 )
 
 data class SprayWindowDto(

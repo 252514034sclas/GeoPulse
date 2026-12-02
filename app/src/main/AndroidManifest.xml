@@ -31,6 +31,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="OPEN_NOTIFICATION_CENTER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Screens 1 to 30 Activities -->
@@ -64,6 +68,13 @@
         <activity android:name=".Screen28Activity" android:exported="false" />
         <activity android:name=".Screen29Activity" android:exported="false" />
         <activity android:name=".Screen30Activity" android:exported="false" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_geopulse_leaf" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="geopulse_agronomy" />
 
         <!-- Firebase Cloud Messaging (FCM) Service -->
         <service

@@ -146,11 +146,24 @@ def run_live_tests():
     assert r.status_code == 200
 
     # 18. Notification Scheduler Status (admin/internal operational endpoint)
+    r_no_tok = client.get("/api/v1/notifications/scheduler/status")
+    print(f"18a. GET /api/v1/notifications/scheduler/status (no token) -> {r_no_tok.status_code}")
+    assert r_no_tok.status_code == 403, f"Expected 403 without internal token, got {r_no_tok.status_code}"
+
+    r_bad_tok = client.get(
+        "/api/v1/notifications/scheduler/status",
+        headers={"X-Internal-Token": "invalid-token-should-reject"},
+    )
+    print(f"18b. GET /api/v1/notifications/scheduler/status (bad token) -> {r_bad_tok.status_code}")
+    assert r_bad_tok.status_code == 403, f"Expected 403 for invalid internal token, got {r_bad_tok.status_code}"
+
     internal_token = os.environ.get("INTERNAL_API_TOKEN", "").strip()
-    op_headers = {"X-Internal-Token": internal_token} if internal_token else {}
-    r = client.get("/api/v1/notifications/scheduler/status", headers=op_headers)
-    print(f"18. GET /api/v1/notifications/scheduler/status -> {r.status_code}")
-    assert r.status_code == 200
+    if internal_token:
+        r = client.get("/api/v1/notifications/scheduler/status", headers={"X-Internal-Token": internal_token})
+        print(f"18c. GET /api/v1/notifications/scheduler/status (authorized) -> {r.status_code}")
+        assert r.status_code == 200
+    else:
+        print("18c. SKIP authorized scheduler/status check (INTERNAL_API_TOKEN not set in process env); negative 403 checks verified.")
 
     # 19. Notification FCM Status
     r = client.get("/api/v1/notifications/fcm/status", headers=headers)

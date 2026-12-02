@@ -197,11 +197,15 @@ def test_full_api():
         assert multi_sat["total_candidate_observations_evaluated"] >= 2
         print(f"[PASS] GET /api/v1/satellite/multi-source/{{id}} -> PASS, mission: {multi_sat['selected_observation']['satellite_mission']}")
 
-        # 19. ISRO Bhoonidhi Collections & Search
+        # 19. ISRO Bhoonidhi Collections & Search (verify auth enforcement + authenticated pass)
         res = client.get("/api/v1/satellite/bhoonidhi/collections")
         assert res.status_code == 200
         assert res.json()["total_collections"] >= 4
         print(f"[PASS] GET /api/v1/satellite/bhoonidhi/collections -> PASS, collections: {res.json()['total_collections']}")
+
+        res_unauth_search = client.post("/api/v1/satellite/bhoonidhi/search?min_lon=79.12&min_lat=10.77&max_lon=79.15&max_lat=10.80")
+        assert res_unauth_search.status_code == 401
+        print("[PASS] POST /api/v1/satellite/bhoonidhi/search (unauthenticated) -> PASS, rejected 401 Unauthorized")
 
         res = client.post("/api/v1/satellite/bhoonidhi/search?min_lon=79.12&min_lat=10.77&max_lon=79.15&max_lat=10.80", headers=auth_headers)
         assert res.status_code == 200

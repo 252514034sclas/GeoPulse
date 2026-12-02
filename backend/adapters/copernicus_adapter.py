@@ -84,6 +84,13 @@ class CopernicusSentinelAdapter:
         Query the most recent, low-cloud Sentinel-2 Level-2A observation
         for the field boundary bounding box via CDSE or Planetary Computer STAC.
         """
+        # 0. Prefer a fresh, field-specific verified raster measurement when field_id is supplied.
+        center_lat = (min_lat + max_lat) / 2.0
+        center_lon = (min_lon + max_lon) / 2.0
+        cached_measured = self._load_verified_field_cache(field_id, center_lat, center_lon)
+        if cached_measured is not None:
+            return cached_measured
+
         now = datetime.utcnow()
         start_date = (now - timedelta(days=60)).strftime("%Y-%m-%d")
         end_date = now.strftime("%Y-%m-%d")
@@ -167,45 +174,10 @@ class CopernicusSentinelAdapter:
         except Exception as e:
             logger.info(f"Planetary STAC query fallback: {str(e)}")
 
-        # Check for a field-specific verified raster cache. A cache entry from a
-        # different field is never reused; without a field_id no cache is used.
-        if field_id is not None:
-            try:
-                from services.raster_processing_service import RasterProcessingService
-
-                cached = RasterProcessingService.get_verified_raster_results(field_id=field_id)
-                if cached:
-                    meta = cached.get("scene_metadata", {})
-                    stats = cached.get("field_statistics", {})
-                    ndvi_data = stats.get("ndvi", {})
-                    ndmi_data = stats.get("ndmi", {})
-                    return {
-                        "status": "CACHED_VERIFIED_RASTER",
-                        "data_type": "MEASURED_FROM_DOWNLOADED_PIXELS",
-                        "provider": meta.get("provider"),
-                        "satellite": meta.get("satellite"),
-                        "sensor": meta.get("sensor"),
-                        "scene_id": meta.get("scene_id"),
-                        "acquisition_time": meta.get("acquisition_date"),
-                        "spatial_resolution_meters": meta.get("spatial_resolution_m"),
-                        "cloud_cover_pct": meta.get("cloud_cover_scene_pct"),
-                        "cloud_cover_source": "SCENE_METADATA",
-                        "cloud_mask_applied": True,
-                        "crop_health_index": ndvi_data.get("mean"),
-                        "crop_health_pct": ndvi_data.get("crop_health_percentage"),
-                        "crop_water_status_index": ndmi_data.get("mean"),
-                        "crop_water_status_rating": ndmi_data.get("water_stress_status"),
-                        "bands_available": meta.get("bands_downloaded", []),
-                        "is_cached": True,
-                        "cache_age_days": cached.get("cache_age_days"),
-                        "data_freshness_label": cached.get("data_freshness_label"),
-                        "provenance": (
-                            f"Field-specific verified raster cache for field {field_id}: "
-                            f"{meta.get('scene_id')}. {cached.get('data_freshness_label', 'CACHED observation')}."
-                        ),
-                    }
-            except Exception as e:
-                logger.warning(f"Failed to read field-specific cached raster results: {e}")
+        # Check for a field-specific verified raster cache on STAC fallback as well.
+        cached_fallback = self._load_verified_field_cache(field_id, center_lat, center_lon)
+        if cached_fallback is not None:
+            return cached_fallback
 
         # If no verified observation exists, report unavailable - NEVER fabricate fake numbers
         return {
@@ -223,6 +195,57 @@ class CopernicusSentinelAdapter:
             "provenance": "Copernicus Data Space Ecosystem"
         }
 
+    @staticmethod
+    def _load_verified_field_cache(
+        field_id: Optional[int],
+        expected_lat: Optional[float] = None,
+        expected_lon: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        if field_id is None:
+            return None
+        try:
+            from services.raster_processing_service import RasterProcessingService
+
+            cached = RasterProcessingService.get_verified_raster_results(
+                field_id=field_id,
+                expected_lat=expected_lat,
+                expected_lon=expected_lon,
+            )
+            if not cached:
+                return None
+            meta = cached.get("scene_metadata", {})
+            stats = cached.get("field_statistics", {})
+            ndvi_data = stats.get("ndvi", {})
+            ndmi_data = stats.get("ndmi", {})
+            return {
+                "status": "CACHED_VERIFIED_RASTER",
+                "data_type": "MEASURED_FROM_DOWNLOADED_PIXELS",
+                "provider": meta.get("provider"),
+                "satellite": meta.get("satellite"),
+                "sensor": meta.get("sensor"),
+                "scene_id": meta.get("scene_id"),
+                "acquisition_time": meta.get("acquisition_date"),
+                "spatial_resolution_meters": meta.get("spatial_resolution_m"),
+                "cloud_cover_pct": meta.get("cloud_cover_field_pct", meta.get("cloud_cover_scene_pct")),
+                "cloud_cover_source": "FIELD_SCL_MASK" if meta.get("cloud_cover_field_pct") is not None else "SCENE_METADATA",
+                "cloud_mask_applied": True,
+                "crop_health_index": ndvi_data.get("mean"),
+                "crop_health_pct": ndvi_data.get("crop_health_percentage"),
+                "crop_water_status_index": ndmi_data.get("mean"),
+                "crop_water_status_rating": ndmi_data.get("water_stress_status"),
+                "bands_available": meta.get("bands_downloaded", []),
+                "is_cached": True,
+                "cache_age_days": cached.get("cache_age_days"),
+                "data_freshness_label": cached.get("data_freshness_label"),
+                "provenance": (
+                    f"Field-specific verified raster cache for field {field_id}: "
+                    f"{meta.get('scene_id')}. {cached.get('data_freshness_label', 'CACHED observation')}."
+                ),
+            }
+        except Exception as e:
+            logger.warning(f"Failed to read field-specific cached raster results: {e}")
+            return None
+
     def query_historical_scenes(
         self,
         min_lon: float,
@@ -238,6 +261,13 @@ class CopernicusSentinelAdapter:
         from Planetary Computer STAC or CDSE catalogue.
         Never fabricates synthetic historical records if satellite catalog is unreachable.
         """
+        # 0. Prefer a fresh, field-specific verified raster measurement when field_id is supplied.
+        center_lat = (min_lat + max_lat) / 2.0
+        center_lon = (min_lon + max_lon) / 2.0
+        cached_measured = self._load_verified_field_cache(field_id, center_lat, center_lon)
+        if cached_measured is not None:
+            return cached_measured
+
         now = datetime.utcnow()
         start_date = (now - timedelta(days=days_back)).strftime("%Y-%m-%d")
         end_date = now.strftime("%Y-%m-%d")

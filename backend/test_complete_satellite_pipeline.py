@@ -402,6 +402,62 @@ class TestCompleteSatellitePipeline(unittest.TestCase):
         self.assertIn("active_fallback", intel["satellite_fallback_status"])
         self.assertIn("fallback_mechanism", intel["satellite_fallback_status"])
 
+    # -------------------------------------------------------------
+    # 20. Dynamic UTM Zone Selection (43N Coimbatore vs 44N Thanjavur)
+    # -------------------------------------------------------------
+    def test_20_dynamic_utm_projection(self):
+        """Verifies Coimbatore (76.96E) projects to UTM Zone 43N and Thanjavur (79.13E) to Zone 44N."""
+        from services.raster_processing_service import latlon_to_utm, utm_zone_for_lon
+
+        self.assertEqual(utm_zone_for_lon(76.9558), 43)
+        self.assertEqual(utm_zone_for_lon(79.1345), 44)
+        e43, n43, z43 = latlon_to_utm(11.0168, 76.9558)
+        self.assertEqual(z43, 43)
+        self.assertGreater(e43, 700000.0)
+        self.assertGreater(n43, 1200000.0)
+
+    # -------------------------------------------------------------
+    # 21. Cache Location Mismatch & Legacy T44PMV Guard
+    # -------------------------------------------------------------
+    def test_21_cache_location_mismatch_rejection(self):
+        """Legacy Chennai T44PMV or moved-field cache entries must be rejected for other coordinates."""
+        legacy_chennai = {
+            "scene_metadata": {"field_id": 1, "tile_id": "T44PMV", "acquisition_date": "2026-11-28T00:00:00Z"},
+            "field_statistics": {"field_id": 1},
+        }
+        rejected = RasterProcessingService._validate_cache_payload(
+            payload=legacy_chennai,
+            field_id=1,
+            scene_id=None,
+            max_age_days=30,
+            expected_lat=10.785,
+            expected_lon=79.1345,
+        )
+        self.assertIsNone(rejected)
+
+    # -------------------------------------------------------------
+    # 22. Baseline 05 BOA Radiometric Offset & Cloudy Rejection
+    # -------------------------------------------------------------
+    def test_22_boa_offset_and_unusable_stac_returns_unavailable(self):
+        """PB >= 04.00 subtracts 1000 DN offset clamped >=0; empty STAC returns UNAVAILABLE."""
+        arr = np.array([0, 900, 1500, 3500], dtype=np.uint16)
+        pb5 = RasterProcessingService._band_to_reflectance(arr, 5.13)
+        self.assertAlmostEqual(float(pb5[0]), 0.0, places=4)
+        self.assertAlmostEqual(float(pb5[1]), 0.0, places=4)
+        self.assertAlmostEqual(float(pb5[2]), 0.05, places=4)
+        self.assertAlmostEqual(float(pb5[3]), 0.25, places=4)
+
+        mock_empty = MagicMock()
+        mock_empty.status_code = 200
+        mock_empty.json.return_value = {"features": []}
+        with patch("httpx.Client.get", return_value=MagicMock(status_code=200, json=lambda: {"token": ""})), \
+             patch("httpx.Client.post", return_value=mock_empty):
+            out = RasterProcessingService.process_field_raster(
+                field_id=99999, latitude=10.785, longitude=79.1345
+            )
+            self.assertEqual(out["status"], "UNAVAILABLE")
+            self.assertEqual(out["data_type"], "UNAVAILABLE")
+
 
 if __name__ == "__main__":
     unittest.main()

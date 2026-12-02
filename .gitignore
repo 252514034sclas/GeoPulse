@@ -107,6 +107,7 @@ ehthumbs.db
 # 10. Satellite Raster Data & Large Archives (NEVER COMMIT)
 # ------------------------------------------------------------------------------
 backend/data/
+backend/raster_cache/
 *.zip
 *.tif
 *.tiff

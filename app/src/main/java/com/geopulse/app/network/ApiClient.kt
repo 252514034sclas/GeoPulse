@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
     const val DEFAULT_PRODUCTION_URL = "https://api.geopulse.app/"
-    const val DEFAULT_DEV_LOOPBACK = "http://127.0.0.1:8000/"
+    const val DEFAULT_DEV_LOOPBACK = "https://valves-farming-thought-element.trycloudflare.com/"
     private const val PREFS_NETWORK = "geopulse_network_config"
     private const val KEY_BASE_URL = "configured_base_url"
 

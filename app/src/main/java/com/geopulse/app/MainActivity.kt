@@ -109,7 +109,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationRouting(targetIntent: Intent?): Boolean {
-        val target = targetIntent?.getStringExtra("TARGET_SCREEN")
+        if (targetIntent == null) return false
+        val rawFieldId = targetIntent.getIntExtra("FIELD_ID", -1).takeIf { it > 0 }
+            ?: targetIntent.getStringExtra("field_id")?.toIntOrNull()
+            ?: -1
+        val explicitTarget = targetIntent.getStringExtra("TARGET_SCREEN")
+        val target = when {
+            !explicitTarget.isNullOrEmpty() -> explicitTarget
+            targetIntent.action == "OPEN_NOTIFICATION_CENTER" ->
+                GeoPulseFirebaseMessagingService.resolveTargetScreen(
+                    targetIntent.getStringExtra("NOTIFICATION_CATEGORY")
+                        ?: targetIntent.getStringExtra("category"),
+                    rawFieldId.takeIf { it > 0 }
+                )
+            else -> null
+        }
         if (target.isNullOrEmpty()) return false
 
         if (isDestinationAllowed(target)) {
@@ -119,13 +133,13 @@ class MainActivity : ComponentActivity() {
 
             // Enforce authentication check: protected screens cannot be accessed anonymously
             if (isLoggedIn || isPublicScreen) {
-                val rawFieldId = targetIntent.getIntExtra("FIELD_ID", -1)
                 if (rawFieldId > 0 && isLoggedIn) {
                     if (UserSession.isFieldOwned(this, rawFieldId)) {
                         UserSession.setSelectedFieldId(this, rawFieldId)
                     } else {
                         Log.w(TAG, "Security: Untrusted/unverified FIELD_ID $rawFieldId rejected. Not in verified owned fields. Preserving existing selection.")
                         targetIntent.removeExtra("FIELD_ID")
+                        targetIntent.removeExtra("field_id")
                     }
                 }
 

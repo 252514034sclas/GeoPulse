@@ -184,6 +184,14 @@ class GeoPulseRepository(
         return@withContext null
     }
 
+    suspend fun getWeatherHistory(fieldId: Int, daysBack: Int = 7): WeatherHistoryDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getWeatherHistory(fieldId, daysBack)
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
     suspend fun getBudgetSummary(): BudgetSummaryDto? = withContext(Dispatchers.IO) {
         try {
             val response = api.getBudgetSummary()

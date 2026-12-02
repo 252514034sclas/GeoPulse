@@ -180,4 +180,61 @@ class NavigationAndGeospatialUnitTest {
         assertEquals("Farm Budget primary action must lead to Mandi Rates (27)", 27, primaryRoutes[22])
         assertEquals("Land Parcels primary action must lead to Field Boundary (17)", 17, primaryRoutes[23])
     }
+
+    @Test
+    fun testFieldBoundarySummaryEmptySingleAndMultiFieldStates() {
+        // 1. Empty state: must report hasFields=false without inventing 12.5 ha or 30.8 ac
+        val emptySummary = com.geopulse.app.map.FieldBoundarySummarizer.summarize(emptyList(), null)
+        assertEquals(false, emptySummary.hasFields)
+        assertEquals(0, emptySummary.fieldCount)
+        assertEquals(0.0, emptySummary.areaAcres, 0.001)
+        assertEquals(0.0, emptySummary.perimeterMeters, 0.001)
+
+        val field1 = com.geopulse.app.network.FieldDto(
+            id = 1,
+            userId = 1,
+            name = "Cauvery Samba Paddy Plot",
+            cropType = "Paddy (Basmati)",
+            areaAcres = 143.31,
+            sowingDate = "2026-10-15",
+            status = "Healthy",
+            latitude = 10.785,
+            longitude = 79.1345,
+            boundary = "POLYGON ((79.130 10.780, 79.139 10.780, 79.139 10.790, 79.130 10.790, 79.130 10.780))"
+        )
+        val field2 = com.geopulse.app.network.FieldDto(
+            id = 2,
+            userId = 1,
+            name = "Kongu Cotton Parcel",
+            cropType = "Cotton",
+            areaAcres = 50.0,
+            sowingDate = "2026-10-20",
+            status = "Healthy",
+            latitude = 11.01,
+            longitude = 76.95,
+            boundary = null
+        )
+
+        // 2. Single-field state with polygon WKT
+        val singleSummary = com.geopulse.app.map.FieldBoundarySummarizer.summarize(listOf(field1), null)
+        assertTrue(singleSummary.hasFields)
+        assertEquals(1, singleSummary.fieldCount)
+        assertEquals("Cauvery Samba Paddy Plot", singleSummary.fieldName)
+        assertEquals("Paddy (Basmati)", singleSummary.cropType)
+        assertEquals(143.31 / 2.47105, singleSummary.areaHectares, 0.01)
+        assertTrue("Polygon should expose 4 vertices", singleSummary.vertexCount == 4)
+        assertTrue("Closed polygon perimeter must be positive", singleSummary.perimeterMeters > 1000.0)
+        assertTrue(singleSummary.hasPolygonBoundary)
+
+        // 3. Multi-field state selecting second parcel without WKT polygon
+        val multiSummary = com.geopulse.app.map.FieldBoundarySummarizer.summarize(listOf(field1, field2), 2)
+        assertTrue(multiSummary.hasFields)
+        assertEquals(2, multiSummary.fieldCount)
+        assertEquals(2, multiSummary.fieldId)
+        assertEquals("Kongu Cotton Parcel", multiSummary.fieldName)
+        assertEquals("Cotton", multiSummary.cropType)
+        assertEquals(50.0 / 2.47105, multiSummary.areaHectares, 0.01)
+        assertEquals(false, multiSummary.hasPolygonBoundary)
+        assertEquals(0.0, multiSummary.perimeterMeters, 0.001)
+    }
 }

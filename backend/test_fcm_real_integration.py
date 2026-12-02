@@ -321,6 +321,68 @@ class TestFCMRealIntegration(unittest.TestCase):
             self.assertTrue(alert["source"])
             self.assertTrue(alert["confidence"])
 
+    # -------------------------------------------------------------------------
+    # 7. Configured vs Unconfigured Firebase Admin SDK Lifecycle
+    # -------------------------------------------------------------------------
+    def test_08_configured_and_unconfigured_fcm_states(self):
+        """Verify live HTTP v1 path (with mocked Admin SDK) vs honest simulation fallback."""
+        import json as _json
+        import services.fcm_service as fcm_mod
+
+        orig_init = fcm_mod._firebase_initialized
+        orig_sim = fcm_mod._is_simulation_mode
+        try:
+            # A. Unconfigured environment -> truthful simulation mode
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            with patch.dict(os.environ, {}, clear=False):
+                for key in ("FIREBASE_CREDENTIALS_JSON", "FIREBASE_SERVICE_ACCOUNT_KEY", "FIREBASE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+                    os.environ.pop(key, None)
+                status_unconf = fcm_mod.get_fcm_configuration_status()
+                self.assertTrue(status_unconf["is_simulation_mode"])
+                self.assertFalse(status_unconf["credentials_configured"])
+                sim_res = fcm_mod.send_fcm_notification("tok_sim", "Alert", "Body", priority="HIGH", category="Weather")
+                self.assertEqual(sim_res["status"], "simulated")
+                self.assertIn("/messages/sim-", sim_res["message_id"])
+
+            # B. Configured service account JSON -> live SDK send + UnregisteredError handling
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            fake_sa = _json.dumps({
+                "type": "service_account",
+                "project_id": "geopulse-app-2026",
+                "private_key_id": "test-key-id",
+                "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCtest\n-----END PRIVATE KEY-----\n",
+                "client_email": "firebase-adminsdk@geopulse-app-2026.iam.gserviceaccount.com",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            })
+            with patch.dict(os.environ, {"FIREBASE_CREDENTIALS_JSON": fake_sa}), \
+                 patch.object(fcm_mod.credentials, "Certificate", return_value=MagicMock()), \
+                 patch.object(fcm_mod.firebase_admin, "initialize_app", return_value=MagicMock()), \
+                 patch.object(fcm_mod.messaging, "send", return_value="projects/geopulse-app-2026/messages/1764660000123"):
+                status_conf = fcm_mod.get_fcm_configuration_status()
+                self.assertFalse(status_conf["is_simulation_mode"])
+                self.assertTrue(status_conf["credentials_configured"])
+                live_res = fcm_mod.send_fcm_notification(
+                    "real_device_token_abc",
+                    "Irrigation Advisory",
+                    "Apply 15 mm irrigation",
+                    data={"field_id": "202"},
+                    priority="HIGH",
+                    category="Irrigation",
+                )
+                self.assertEqual(live_res["status"], "sent")
+                self.assertEqual(live_res["message_id"], "projects/geopulse-app-2026/messages/1764660000123")
+                self.assertEqual(live_res["channel_id"], "geopulse_irrigation")
+
+            with patch.object(fcm_mod.messaging, "send", side_effect=fcm_mod.messaging.UnregisteredError("Requested entity was not found.")):
+                unreg_res = fcm_mod.send_fcm_notification("stale_token_xyz", "Alert", "Body")
+                self.assertEqual(unreg_res["status"], "unregistered")
+                self.assertIsNone(unreg_res["message_id"])
+        finally:
+            fcm_mod._firebase_initialized = orig_init
+            fcm_mod._is_simulation_mode = orig_sim
+
 
 if __name__ == "__main__":
     unittest.main()

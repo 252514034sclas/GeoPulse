@@ -33,6 +33,19 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         const val CHANNEL_CROP_HEALTH = "geopulse_crop_health"
         const val CHANNEL_AGRONOMY = "geopulse_agronomy"
 
+        fun resolveTargetScreen(category: String?, fieldId: Int?): String {
+            return when (category?.trim()?.lowercase()) {
+                "irrigation" -> "Screen13Activity"
+                "rain", "rain_forecast", "rainforecast" -> "Screen14Activity"
+                "crophealth", "crop_health", "vegetation" -> "Screen11Activity"
+                "soilmoisture", "soil_moisture" -> "Screen12Activity"
+                "spraying", "spray_safety" -> "Screen14Activity"
+                "sowing", "cropstage", "crop_stage", "agronomy" -> "Screen18Activity"
+                "severeweather", "severe_weather", "critical", "heatwave", "wind", "windalert", "warning", "weather" -> "Screen28Activity"
+                else -> if (fieldId != null && fieldId > 0) "Screen13Activity" else "Screen28Activity"
+            }
+        }
+
         fun getSavedToken(context: Context): String? {
             return context.getSharedPreferences(PREFS_FCM, Context.MODE_PRIVATE)
                 .getString(KEY_FCM_TOKEN, null)
@@ -231,17 +244,8 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             else -> CHANNEL_AGRONOMY
         }
 
-        // Explicit notification destination mapping per Task 2
-        val targetScreen = when (category.lowercase()) {
-            "irrigation" -> "Screen13Activity"
-            "rain", "rain_forecast", "rainforecast" -> "Screen14Activity"
-            "crophealth", "crop_health", "vegetation" -> "Screen11Activity"
-            "soilmoisture", "soil_moisture" -> "Screen12Activity"
-            "spraying", "spray_safety" -> "Screen14Activity"
-            "sowing", "cropstage", "crop_stage", "agronomy" -> "Screen18Activity"
-            "severeweather", "severe_weather", "critical", "heatwave", "wind", "windalert", "warning", "weather" -> "Screen28Activity"
-            else -> if (fieldId != null) "Screen13Activity" else "Screen28Activity"
-        }
+        // Explicit notification destination mapping
+        val targetScreen = resolveTargetScreen(category, fieldId)
 
         // Tap deep link intent with single-top flags to prevent duplicate activity stacks
         val intent = Intent(this, MainActivity::class.java).apply {

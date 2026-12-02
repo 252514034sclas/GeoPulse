@@ -78,6 +78,12 @@ interface GeoPulseApiService {
         @Query("lon") lon: Double? = null
     ): Response<SprayWindowDto>
 
+    @GET("api/v1/weather/history")
+    suspend fun getWeatherHistory(
+        @Query("field_id") fieldId: Int,
+        @Query("days_back") daysBack: Int = 7
+    ): Response<WeatherHistoryDto>
+
     @GET("api/v1/advisory/tasks")
     suspend fun getAdvisoryTasks(): Response<List<AdvisoryTaskDto>>
 
