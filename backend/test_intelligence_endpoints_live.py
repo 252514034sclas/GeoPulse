@@ -50,11 +50,18 @@ class TestLiveIntelligenceEndpoints(unittest.TestCase):
                 crop_type="Paddy (Rice)",
                 area_acres=3.0,
                 soil_type="Clay Loam",
-                latitude=10.787,
-                longitude=79.1378,
-                sowing_date="2026-10-05"
+                latitude=10.8155,
+                longitude=79.1645,
+                sowing_date="2026-10-05",
+                land_validation_status="AGRICULTURAL",
+                land_validation_confidence="HIGH",
             )
             cls.db.add(cls.field)
+            cls.db.commit()
+            cls.db.refresh(cls.field)
+        elif cls.field.land_validation_status != "AGRICULTURAL":
+            cls.field.land_validation_status = "AGRICULTURAL"
+            cls.field.land_validation_confidence = "HIGH"
             cls.db.commit()
             cls.db.refresh(cls.field)
 

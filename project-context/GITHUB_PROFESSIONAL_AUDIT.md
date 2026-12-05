@@ -85,7 +85,7 @@ A comprehensive scan of all tracked files and commit history was performed using
 - **`app/google-services.json`:** Contains a non-production placeholder key `"AIzaSyB3geopulseDummyKey2026SecureLocalDevOnly"`. Safe for public open-source demonstration.
 - **`keystore.properties` & `geopulse-release.jks`:** **NOT TRACKED**. Properly excluded by `.gitignore` across entire Git history.
 - **`backend/.env`:** **NOT TRACKED**. Properly excluded by `.gitignore` across entire Git history.
-- **Local Dev Database Credentials:** `postgresql://geopulse_admin:GeoPulseSecure2026!@127.0.0.1:5432/geopulse_db` is present in local migration scripts (`setup_postgres_db.py`, `migrate_sqlite_to_postgres.py`). These reference local loopback development and are not live cloud production secrets.
+- **Local Dev Database Credentials:** Previously hardcoded loopback database credentials in local migration scripts (`setup_postgres_db.py`, `migrate_sqlite_to_postgres.py`) have been replaced with `DATABASE_URL` / `POSTGRES_ADMIN_PASSWORD` environment variables (note: the old dev credential remains in historical Git commits including `v1.0.0-rc1` and should be rotated).
 
 ### 2.4 Documentation & Evidence Audit
 Existing documentation was spread across `project-context/` and `docs/`, with notable historical contradictions:

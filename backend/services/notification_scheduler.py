@@ -2,12 +2,17 @@ import asyncio
 import logging
 from datetime import datetime, time, timezone, timedelta
 from typing import Dict, Any, List, Optional
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
 from database import SessionLocal
 from services.agricultural_decision_engine import AgriculturalDecisionEngine
-from services.fcm_service import send_fcm_notification, is_simulation_mode
+from services.fcm_service import (
+    send_fcm_notification,
+    send_multicast_fcm_notification,
+    is_simulation_mode,
+)
 from adapters.open_meteo_adapter import OpenMeteoAdapter
 
 logger = logging.getLogger("geopulse.notification_scheduler")
@@ -83,8 +88,17 @@ def get_or_create_user_preferences(user_id: int, db: Session) -> models.Notifica
             min_priority="LOW"
         )
         db.add(pref)
-        db.commit()
-        db.refresh(pref)
+        try:
+            db.commit()
+            db.refresh(pref)
+        except IntegrityError:
+            # Handle concurrent first-load requests racing to initialize preferences
+            db.rollback()
+            pref = db.query(models.NotificationPreferenceModel).filter(
+                models.NotificationPreferenceModel.user_id == user_id
+            ).first()
+            if pref is None:
+                raise
 
     return pref
 
@@ -253,7 +267,8 @@ def evaluate_user_fields(
                 "confidence": event.confidence or ""
             }
 
-            for device in devices:
+            if len(devices) == 1:
+                device = devices[0]
                 push_res = send_fcm_notification(
                     token=device.fcm_token,
                     title=push_title,
@@ -262,7 +277,35 @@ def evaluate_user_fields(
                     priority=event.priority,
                     category=event.category
                 )
+                per_device_results = [(device, push_res)]
+            else:
+                multi_res = send_multicast_fcm_notification(
+                    tokens=[d.fcm_token for d in devices],
+                    title=push_title,
+                    body=push_message,
+                    data=data_payload,
+                    priority=event.priority,
+                    category=event.category
+                )
+                resp_by_token = {
+                    r.get("token"): r for r in (multi_res.get("responses") or []) if r.get("token")
+                }
+                per_device_results = [
+                    (
+                        d,
+                        resp_by_token.get(
+                            d.fcm_token,
+                            {
+                                "status": multi_res.get("status", "failed"),
+                                "message_id": None,
+                                "error": multi_res.get("error"),
+                            },
+                        ),
+                    )
+                    for d in devices
+                ]
 
+            for device, push_res in per_device_results:
                 delivery = models.NotificationDeliveryModel(
                     event_id=event.id,
                     device_id=device.id,

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you reference GeoPulse in academic research or agricultural technology projects, please cite it using the metadata below. Note: repository licensing is currently pending explicit owner authorization (no LICENSE file is included yet)."
+title: "GeoPulse: Bilingual Precision Agriculture and Geospatial Field Telemetry Platform"
+type: software
+authors:
+  - name: "GeoPulse Maintainers and Contributors"
+repository-code: "https://github.com/252514034sclas/GeoPulse"
+url: "https://github.com/252514034sclas/GeoPulse"
+keywords:
+  - precision-agriculture
+  - remote-sensing
+  - sentinel-2
+  - fao-56
+  - android
+  - fastapi
+  - geospatial
+  - gis
+abstract: "GeoPulse combines a Jetpack Compose and MapLibre Android client with a Python FastAPI backend for parcel boundary mapping, Open-Meteo spray-window checks, FAO-56 water balance modeling, ESA Sentinel-2 and ISRO Bhoonidhi STAC ingestion, and bilingual English/Tamil advisories."

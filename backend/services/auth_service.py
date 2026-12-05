@@ -33,9 +33,13 @@ def get_secret_key() -> str:
         )
     if len(key) < _MIN_SECRET_LENGTH:
         raise RuntimeError(f"SECRET_KEY is too short; use at least {_MIN_SECRET_LENGTH} characters.")
-    if key in _INSECURE_SECRET_DEFAULTS:
-        logger.warning(
-            "SECRET_KEY matches a known development placeholder. Rotate it before production deployment."
+    if key in _INSECURE_SECRET_DEFAULTS or any(
+        marker in key.lower()
+        for marker in ("change_in_production", "your_secret", "replace_with", "development_secret")
+    ):
+        raise RuntimeError(
+            "SECRET_KEY is a known development placeholder. Generate a unique random secret "
+            "before starting GeoPulse; do not use the example value."
         )
     return key
 

@@ -1,0 +1,65 @@
+name: Bug Report
+description: Report a bug, crash, data-integrity defect, or documentation error in GeoPulse
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue in GeoPulse! Please share clear reproduction details.
+        **Never paste secrets, `.env` files, passwords, JWTs, or Firebase keys here.**
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of GeoPulse is affected?
+      options:
+        - Android App (Kotlin / Compose UI)
+        - Android GIS Map (MapLibre)
+        - Backend API (FastAPI / Python)
+        - Satellite / Raster Pipeline (Copernicus / Bhoonidhi)
+        - Agricultural & Weather Models (FAO-56 / Open-Meteo)
+        - Documentation / Setup Guide
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise summary of the bug and what you expected instead.
+      placeholder: Expected vs. actual behavior...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Start backend with SQLite / PostgreSQL...
+        2. Run command or open Screen...
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment Details
+      placeholder: |
+        - OS: Windows 11 / Ubuntu 24.04 / macOS
+        - Python version: 3.11.x
+        - Database: SQLite / PostgreSQL 18
+        - Device / Emulator: e.g. Pixel emulator API 36 (if Android)
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: security_check
+    attributes:
+      label: Zero-Secrets Check
+      options:
+        - label: I confirm I have NOT included passwords, API keys, `.env` contents, or private JSON credentials.
+          required: true

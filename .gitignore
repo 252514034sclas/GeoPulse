@@ -103,6 +103,9 @@ Thumbs.db
 ehthumbs.db
 [Nn]on[Dd]ebug/
 
+# Separate standalone GeoPulse-Web repository (never track inside main GeoPulse repo)
+web/
+
 # ------------------------------------------------------------------------------
 # 10. Satellite Raster Data & Large Archives (NEVER COMMIT)
 # ------------------------------------------------------------------------------

@@ -168,32 +168,191 @@ class TestCopernicusAdapterInstantiation(unittest.TestCase):
 
 
 class TestIsroBhoonidhiFastTimeout(unittest.TestCase):
-    """P1-4: Verification of fast timeouts in external adapters."""
+    """P1-4: Verification of deterministic Bhoonidhi STAC transport & graceful unconfigured degradation."""
+
+    @staticmethod
+    def _build_mock_adapter():
+        import httpx
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/auth/token":
+                return httpx.Response(200, json={"access_token": "mock-test-token", "expires_in": 3600})
+            if request.url.path == "/data/collections":
+                return httpx.Response(
+                    200,
+                    json={
+                        "collections": [
+                            {"id": "ResourceSat-2A_LISS3_L2", "title": "Resourcesat-2A LISS-III L2"}
+                        ]
+                    },
+                )
+            if request.url.path == "/data/search":
+                return httpx.Response(
+                    200,
+                    json={
+                        "features": [
+                            {
+                                "id": "R2A_LISS3_TEST_SCENE",
+                                "collection": "ResourceSat-2A_LISS3_L2",
+                                "properties": {
+                                    "datetime": "2026-11-28T05:10:00Z",
+                                    "Online": "Y",
+                                    "eo:cloud_cover": 8.0,
+                                },
+                                "assets": {},
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404, json={"detail": "Not found"})
+
+        with patch.dict(
+            os.environ,
+            {"BHOONIDHI_USER_ID": "test-bhoonidhi-user", "BHOONIDHI_PASSWORD": "test-bhoonidhi-password"},
+            clear=False,
+        ):
+            return IsroBhoonidhiAdapter(transport=httpx.MockTransport(_handler))
 
     def test_bhoonidhi_adapter_instantiation(self):
-        """Verify Bhoonidhi adapter instantiates and has fast fallback."""
+        """Verify Bhoonidhi adapter instantiates and degrades honestly without credentials."""
         adapter = IsroBhoonidhiAdapter()
         self.assertIsInstance(adapter, IsroBhoonidhiAdapter)
 
     def test_bhoonidhi_collections_fallback(self):
-        """Verify get_collections returns collections from live Bhoonidhi or authoritative register."""
-        adapter = IsroBhoonidhiAdapter()
+        """Verify get_collections parses STAC collection payload deterministically offline."""
+        adapter = self._build_mock_adapter()
         collections = adapter.get_collections()
         self.assertIsInstance(collections, list)
-        self.assertGreater(len(collections), 0)
+        self.assertEqual(len(collections), 1)
         first = collections[0]
         has_id = ("id" in first) or ("collection_id" in first)
         self.assertTrue(has_id)
+        self.assertEqual(first["collection_id"], "ResourceSat-2A_LISS3_L2")
 
     def test_bhoonidhi_search_products_fallback(self):
-        """Verify search_products provides verified observations for bounding box."""
-        adapter = IsroBhoonidhiAdapter()
+        """Verify search_products parses STAC scene metadata deterministically offline."""
+        adapter = self._build_mock_adapter()
         products = adapter.search_products(
             min_lon=79.10, min_lat=10.75, max_lon=79.20, max_lat=10.85
         )
         self.assertIsInstance(products, list)
-        self.assertGreater(len(products), 0)
-        self.assertIn("product_id", products[0])
+        self.assertEqual(len(products), 1)
+        self.assertEqual(products[0]["product_id"], "R2A_LISS3_TEST_SCENE")
+        self.assertEqual(products[0]["data_type"], "METADATA_ONLY")
+
+
+class TestDashboardNullAggregation(unittest.TestCase):
+    """Regression coverage for null NDVI / moisture aggregation in /api/v1/dashboard."""
+
+    def test_safe_mean_handles_empty_all_none_and_mixed_values(self):
+        from main import _safe_mean
+
+        self.assertEqual(_safe_mean([]), 0.0)
+        self.assertEqual(_safe_mean([None, None]), 0.0)
+        self.assertAlmostEqual(_safe_mean([None, 0.4, None, 0.8]), 0.6, places=6)
+
+    def test_dashboard_endpoint_handles_null_and_empty_records(self):
+        from fastapi.testclient import TestClient
+        from types import SimpleNamespace
+        from datetime import datetime
+        import main
+
+        mock_user = SimpleNamespace(id=999, full_name="Demo Farmer", farm_name="Demo Farm")
+        mock_field = SimpleNamespace(
+            id=222,
+            user_id=999,
+            name="Thanjavur Delta Paddy",
+            crop_type="Paddy",
+            soil_type="Clay Loam",
+            area_acres=4.5,
+            sowing_date="2026-04-15",
+            status="Healthy",
+            latitude=10.787,
+            longitude=79.1378,
+            boundary=None,
+            updated_at=datetime.utcnow(),
+        )
+        mock_weather = SimpleNamespace(
+            id=1,
+            location="Lat: 10.7870, Lon: 79.1378",
+            temperature_c=26.0,
+            apparent_temperature_c=28.0,
+            humidity_percent=80.0,
+            precipitation_mm=0.0,
+            rain_next_24h_mm=0.0,
+            rain_next_48h_mm=0.0,
+            precipitation_probability_pct=10.0,
+            wind_speed_kmh=10.0,
+            wind_gusts_kmh=15.0,
+            weather_code=2,
+            condition="Cloudy",
+            spray_safe=True,
+            spray_advice="Safe",
+            advisory="OK",
+            timestamp="2026-12-03T08:00:00",
+            data_source="Open-Meteo",
+            is_stale=False,
+            status_message="LIVE_WEATHER",
+            updated_at="2026-12-03T08:00:00",
+        )
+
+        class _Query:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def filter(self, *args, **kwargs):
+                return self
+
+            def limit(self, *args, **kwargs):
+                return self
+
+            def all(self):
+                return self._rows
+
+        def run_case(moisture_rows, sat_rows):
+            class _MockDB:
+                def query(self, model):
+                    name = getattr(model, "__name__", "")
+                    if name == "FieldModel":
+                        return _Query([mock_field])
+                    if name == "SoilMoistureModel":
+                        return _Query(moisture_rows)
+                    if name == "SatelliteRecordModel":
+                        return _Query(sat_rows)
+                    return _Query([])
+
+            main.app.dependency_overrides[main.get_db] = lambda: _MockDB()
+            main.app.dependency_overrides[main.get_current_user_optional] = lambda: mock_user
+            try:
+                with patch.object(main, "get_current_weather", return_value=mock_weather):
+                    with TestClient(main.app) as client:
+                        return client.get("/api/v1/dashboard")
+            finally:
+                main.app.dependency_overrides.clear()
+
+        # Case 1: Only None values (e.g. cloud-occluded METADATA_ONLY record)
+        resp_null = run_case(
+            [SimpleNamespace(moisture_percentage=None)],
+            [SimpleNamespace(ndvi_value=None)],
+        )
+        self.assertEqual(resp_null.status_code, 200)
+        self.assertEqual(resp_null.json()["average_soil_moisture"], 0.0)
+        self.assertEqual(resp_null.json()["average_crop_vigor"], 0.0)
+
+        # Case 2: Mixed None and valid measurements
+        resp_mixed = run_case(
+            [SimpleNamespace(moisture_percentage=None), SimpleNamespace(moisture_percentage=70.0)],
+            [SimpleNamespace(ndvi_value=None), SimpleNamespace(ndvi_value=0.6)],
+        )
+        self.assertEqual(resp_mixed.status_code, 200)
+        self.assertAlmostEqual(resp_mixed.json()["average_soil_moisture"], 70.0, places=2)
+        self.assertAlmostEqual(resp_mixed.json()["average_crop_vigor"], 0.6, places=2)
+
+        # Case 3: Empty valid-value lists
+        resp_empty = run_case([], [])
+        self.assertEqual(resp_empty.status_code, 200)
+        self.assertEqual(resp_empty.json()["average_soil_moisture"], 0.0)
+        self.assertEqual(resp_empty.json()["average_crop_vigor"], 0.0)
 
 
 if __name__ == "__main__":

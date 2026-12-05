@@ -7,12 +7,23 @@ import os
 import sys
 import sqlite3
 from datetime import datetime
+from urllib.parse import urlsplit
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SQLITE_DB_PATH = os.path.join(BASE_DIR, "geopulse.db")
-POSTGRES_URL = "postgresql://geopulse_admin:GeoPulseSecure2026!@127.0.0.1:5432/geopulse_db"
+POSTGRES_URL = os.getenv("DATABASE_URL", "").strip()
+if not POSTGRES_URL:
+    raise RuntimeError("Set DATABASE_URL environment variable before running compare_sqlite_postgres_field_level.py.")
+
+
+def _safe_db_target(uri: str) -> str:
+    parsed = urlsplit(uri)
+    host = parsed.hostname or "unknown-host"
+    port = f":{parsed.port}" if parsed.port else ""
+    db = (parsed.path or "").lstrip("/") or "unknown-db"
+    return f"{parsed.scheme}://{host}{port}/{db}"
 
 def normalize_val(val, col_name):
     if val is None:
@@ -50,14 +61,17 @@ def run_field_level_audit():
     print("=" * 80)
     print("GEOPULSE FIELD-BY-FIELD DATABASE INTEGRITY AUDIT")
     print(f"Source SQLite: {SQLITE_DB_PATH}")
-    print(f"Target PostgreSQL: {POSTGRES_URL}")
+    print(f"Target PostgreSQL: {_safe_db_target(POSTGRES_URL)}")
     print("=" * 80)
 
     s_conn = sqlite3.connect(SQLITE_DB_PATH)
     s_conn.row_factory = sqlite3.Row
     s_cur = s_conn.cursor()
 
-    p_conn = psycopg2.connect(POSTGRES_URL)
+    try:
+        p_conn = psycopg2.connect(POSTGRES_URL)
+    except Exception as exc:
+        raise RuntimeError(f"Failed to connect to PostgreSQL ({_safe_db_target(POSTGRES_URL)}): {type(exc).__name__}") from None
     p_cur = p_conn.cursor(cursor_factory=RealDictCursor)
 
     tables = [

@@ -13,7 +13,7 @@
   - **Database Infrastructure:**
     - Initialized clean PostgreSQL 18.7 cluster on `127.0.0.1:5432` with database `geopulse_db` and role `geopulse_admin`.
     - Created pre-migration backup of SQLite: `backend/geopulse_sqlite_backup_pre_postgres.db`.
-    - Configured `backend/.env` with `DATABASE_URL=postgresql://geopulse_admin:GeoPulseSecure2026!@127.0.0.1:5432/geopulse_db`.
+    - Configured `backend/.env` with `DATABASE_URL=postgresql://<db_user>:<db_password>@localhost:5432/<db_name>`.
     - Updated `backend/database.py` with SQLAlchemy connection pooling (`pool_size=10`, `max_overflow=20`, `pool_pre_ping=True`) and strict fail-fast startup probe (raises explicit `RuntimeError` on connection failure; zero silent fallback to SQLite).
   - **Alembic Versioned Migrations:**
     - Generated revision `34cf2b656a5e_init_postgres_schema.py` and upgraded to head (`alembic upgrade head`), building all 11 tables with primary keys, foreign keys, and indexes.

@@ -135,13 +135,13 @@ def run_multi_user_isolation_suite():
     # -------------------------------------------------------------
     print("\n--- PHASE 3: MULTI-USER RESOURCE CREATION & IDOR AUDIT ---")
 
-    # Account A creates Field A
-    poly_a = "POLYGON((79.130 10.780, 79.140 10.780, 79.140 10.790, 79.130 10.790, 79.130 10.780))"
+    # Account A creates Field A (rural Thanjavur farmland)
+    poly_a = "POLYGON((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))"
     res_fa = client.post(
         f"/api/v1/fields/draw?name=Alpha+Samba+Paddy+Plot&crop_type=Paddy&boundary_wkt={poly_a}&sowing_date=2026-10-01",
         headers=headers_a
     )
-    assert res_fa.status_code == 200
+    assert res_fa.status_code == 200, res_fa.text
     field_a = res_fa.json()
     field_a_id = field_a["id"]
     assert field_a["user_id"] == user_a["id"]
@@ -179,13 +179,13 @@ def run_multi_user_isolation_suite():
     expense_a_id = res_ea.json()["id"]
     print(f"[PASS] Account A created Expense A (ID: {expense_a_id}, Amount: INR 7500)")
 
-    # Account B creates Field B
-    poly_b = "POLYGON((77.340 11.100, 77.350 11.100, 77.350 11.110, 77.340 11.110, 77.340 11.100))"
+    # Account B creates Field B (rural Cauvery/Tiruppur farmland)
+    poly_b = "POLYGON((79.1700 10.8200, 79.1740 10.8200, 79.1740 10.8240, 79.1700 10.8240, 79.1700 10.8200))"
     res_fb = client.post(
         f"/api/v1/fields/draw?name=Beta+Bt+Cotton+Quadrant&crop_type=Cotton&boundary_wkt={poly_b}&sowing_date=2026-10-15",
         headers=headers_b
     )
-    assert res_fb.status_code == 200
+    assert res_fb.status_code == 200, res_fb.text
     field_b = res_fb.json()
     field_b_id = field_b["id"]
     assert field_b["user_id"] == user_b["id"]

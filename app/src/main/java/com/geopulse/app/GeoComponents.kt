@@ -5,6 +5,10 @@ package com.geopulse.app
 import android.content.Intent
 
 import android.net.Uri
+import androidx.core.content.FileProvider
+import com.google.gson.GsonBuilder
+import java.io.File
+import java.util.Locale
 
 import androidx.compose.ui.platform.LocalContext
 
@@ -1396,9 +1400,10 @@ fun SoilMoistureModule() {
 
                 val obsDate = sm?.recordedAt?.take(10)?.takeIf { it.isNotBlank() } ?: (if (isTa) "இன்று (NWP)" else "Today (NWP)")
                 val dataSourceLabel = sm?.dataSource?.takeIf { it.isNotBlank() } ?: "Open-Meteo NWP Root-Zone Model"
+                val infoBadge = sm?.informationType?.takeIf { it.isNotBlank() }?.let { " · $it (${sm.confidence ?: "EST"})" } ?: ""
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (isTa) "மாதிரி ஆதாரம்: $dataSourceLabel ($obsDate)" else "Model Source: $dataSourceLabel ($obsDate)",
+                    text = if (isTa) "மாதிரி ஆதாரம்: $dataSourceLabel ($obsDate)$infoBadge" else "Model Source: $dataSourceLabel ($obsDate)$infoBadge",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1582,25 +1587,56 @@ fun IrrigationTimingModule() {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val timingVal = if (isTa && !data?.recommendedTimingTa.isNullOrBlank()) data?.recommendedTimingTa else data?.recommendedTiming
-                        val timingHeader = if (isTa) "உகந்த நேரம்: ${timingVal ?: "நாளை காலை 6:00 - 8:30"}" else if (!data?.recommendedTiming.isNullOrBlank()) "Best Window: ${data?.recommendedTiming}" else "Best Window: Tomorrow 6:00 AM - 8:30 AM"
-                        Text(
-                            text = timingHeader,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = LimeAccent
-                        )
-                        val explanationVal = if (isTa && !data?.actionExplanationTa.isNullOrBlank()) data?.actionExplanationTa else data?.actionExplanation
-                        Text(
-                            text = explanationVal ?: (if (isTa) "அதிகாலை பாசனம் நீர் ஆழமாக இறங்க உதவுகிறது. நண்பகல் 11 மணி முதல் பிற்பகல் 3 மணி வரை பாசனம் செய்வதைத் தவிர்க்கவும்." else "Early morning watering allows moisture to soak deep before sun rises. Avoid 11 AM - 3 PM watering when high heat causes up to 40% evaporation loss."),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            lineHeight = 17.sp
-                        )
+                        if (isLoadingTelemetry && data == null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    if (isTa) "FAO-56 பாசன சமநிலை கணக்கிடப்படுகிறது..." else "Calculating FAO-56 water balance...",
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else if (data == null) {
+                            Text(
+                                if (isTa) "பாசன பரிந்துரை கிடைக்கவில்லை" else "Irrigation Calculation Unavailable",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = GoldAccent
+                            )
+                            Text(
+                                if (isTa) "வானிலை / ET0 தரவைப் பெற முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்."
+                                else "Unable to retrieve live ET0 evapotranspiration or rainfall data. Verify soil moisture manually before irrigating.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                        } else {
+                            val timingVal = if (isTa && !data.recommendedTimingTa.isNullOrBlank()) data.recommendedTimingTa else data.recommendedTiming
+                            Text(
+                                text = if (isTa) "உகந்த நேரம்: $timingVal" else "Best Window: $timingVal",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = LimeAccent
+                            )
+                            val explanationVal = if (isTa && !data.actionExplanationTa.isNullOrBlank()) data.actionExplanationTa else data.actionExplanation
+                            Text(
+                                text = explanationVal,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                        }
                     }
                 }
 
                 // Depth in mm & Exact Volume in LITRES
+                val noWaterNeeded = data != null && (
+                    data.irrigationRecommendation.contains("NO", ignoreCase = true) ||
+                        data.irrigationRecommendation.contains("WAIT", ignoreCase = true)
+                    )
+                val displayDepthMm = if (noWaterNeeded) 0.0 else data?.recommendedDepthMm
+                val displayVolumeL = if (noWaterNeeded) 0L else data?.totalWaterVolumeLitres
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -1614,13 +1650,21 @@ fun IrrigationTimingModule() {
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(if (isTa) "பரிந்துரைக்கப்பட்ட ஆழம்" else "Recommended Depth", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${data?.recommendedDepthMm ?: 0.0} mm", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    displayDepthMm?.let { "$it mm" } ?: (if (isTa) "கிடைக்கவில்லை" else "Unavailable"),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
                             Column(modifier = Modifier.weight(1.5f)) {
                                 Text(if (isTa) "மொத்த நீர் அளவு" else "Total Water Volume", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    if (isTa) "${String.format(java.util.Locale.US, "%,d", data?.totalWaterVolumeLitres ?: 0L)} லிட்டர்"
-                                    else "${String.format(java.util.Locale.US, "%,d", data?.totalWaterVolumeLitres ?: 0L)} Litres",
+                                    when {
+                                        displayVolumeL == null -> if (isTa) "கிடைக்கவில்லை" else "Unavailable"
+                                        isTa -> "${String.format(java.util.Locale.US, "%,d", displayVolumeL)} லிட்டர்"
+                                        else -> "${String.format(java.util.Locale.US, "%,d", displayVolumeL)} Litres"
+                                    },
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = LimeAccent
@@ -2060,75 +2104,165 @@ fun PestAdvisoryModule() {
 
 
 @Composable
-
 fun YieldEstimatorModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+    var intel by remember { mutableStateOf<FieldIntelligenceDto?>(null) }
+    var satRecord by remember { mutableStateOf<SatelliteRecordDto?>(null) }
+    var sowingDto by remember { mutableStateOf<SowingDto?>(null) }
+    var isLoadingFields by remember { mutableStateOf(true) }
+    var isLoadingData by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-
-        Column(modifier = Modifier.padding(18.dp)) {
-
-            Text("Seasonal Harvest & Production Forecast", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text("Predicted harvest production based on satellite vegetative growth curve.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-
-
-            Surface(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = RoundedCornerShape(12.dp),
-
-                color = MaterialTheme.colorScheme.surfaceVariant,
-
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(12.dp)) {
-
-                    Text("Estimated Production: 34 - 36 Quintals / acre (Corn)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-
-                        "Growth trajectory is +8.4% above normal 5-year average. Expected harvest window is in ~28 days (Nov 24 - Nov 30). Begin harvest when grain moisture drops below 16%.",
-
-                        fontSize = 12.sp,
-
-                        color = MaterialTheme.colorScheme.onSurface,
-
-                        lineHeight = 17.sp
-
-                    )
-
-                }
-
-            }
-
-
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-
-                MetricChip("Per Acre", "35 Q/ac", Modifier.weight(1f))
-
-                MetricChip("Field Total", "438 Quintals", Modifier.weight(1f))
-
-                MetricChip("Harvest In", "~28 Days", Modifier.weight(1f))
-
-            }
-
+    LaunchedEffect(Unit) {
+        try {
+            isLoadingFields = true
+            val fetched = repo.getFields()
+            fields = fetched
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingFields = false
         }
-
     }
 
+    LaunchedEffect(selectedField?.id) {
+        val field = selectedField
+        if (field != null) {
+            isLoadingData = true
+            try {
+                intel = repo.getFieldIntelligence(field.id)
+                satRecord = repo.getSatelliteHealth(field.id)
+                sowingDto = repo.getSowingRecommendation(field.id)
+            } catch (_: Exception) {
+            } finally {
+                isLoadingData = false
+            }
+        } else {
+            intel = null
+            satRecord = null
+            sowingDto = null
+        }
+    }
+
+    if (isLoadingFields) {
+        Card(
+            modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else if (fields.isEmpty() || selectedField == null) {
+        EmptyFieldStateCard(
+            title = if (isTa) "அறுவடை & விளைச்சல் மதிப்பீடு" else "Seasonal Harvest & Yield Outlook",
+            message = if (isTa)
+                "பதிவுசெய்த விவசாய நிலங்கள் எதுவும் இல்லை. விளைச்சல் மதிப்பீட்டைப் பார்க்க உங்கள் வயலை வரைபடத்தில் பதிவு செய்க."
+            else
+                "No registered agricultural fields found. Register a field on the GIS Map to view phenology progress and TNAU/ICAR yield benchmarks.",
+            onActionClick = { context.startActivity(Intent(context, Screen7Activity::class.java)) }
+        )
+    } else {
+        val activeField = selectedField!!
+        val growthMod = intel?.modules?.cropGrowthStage
+        val growthMetrics = growthMod?.metrics
+        val daysToHarvest = (growthMetrics?.get("estimated_days_to_harvest") as? Number)?.toInt()
+        val progressPct = (growthMetrics?.get("season_progress_pct") as? Number)?.toInt()
+        val daysAfterSowing = (growthMetrics?.get("days_after_sowing") as? Number)?.toInt()
+        val sowingDate = (growthMetrics?.get("sowing_date") as? String) ?: activeField.sowingDate
+        val stageText = growthMod?.bilingual?.get(if (isTa) "ta" else "en")?.get("stage")?.toString()
+            ?: growthMod?.bilingual?.get("en")?.get("summary")?.toString()
+            ?: growthMod?.classification
+        val yieldUi = com.geopulse.app.util.SecondaryScreenHelper.evaluateYieldEstimate(
+            cropType = activeField.cropType,
+            areaAcres = activeField.areaAcres,
+            sowingDate = sowingDate,
+            ndviValue = satRecord?.ndviValue,
+            expectedYieldRange = sowingDto?.expectedYieldRange,
+            stageLabel = stageText,
+            daysToHarvest = daysToHarvest,
+            progressPct = progressPct,
+            isTamil = isTa,
+            daysAfterSowing = daysAfterSowing
+        )
+
+        Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                FieldSelectorHeader(
+                    fields = fields,
+                    selectedField = activeField,
+                    onFieldSelected = { newField ->
+                        selectedField = newField
+                        UserSession.setSelectedFieldId(context, newField.id)
+                    }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "அறுவடை & விளைச்சல் முன்னறிவிப்பு" else "Seasonal Harvest & Yield Outlook",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    if (isTa) "TNAU/ICAR பயிர் அளவுகோல் & வெப்ப வளர்ச்சி (GDD) மாதிரி (மதிப்பீடு மட்டும்)"
+                    else "ESTIMATED MODEL BENCHMARK · TNAU/ICAR & thermal-time (GDD) tracking",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = yieldUi.headline,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = if (yieldUi.missingInputs.isNotEmpty()) GoldAccent else LimeAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isLoadingData) {
+                                if (isTa) "செயற்கைக்கோள் & வளர்ச்சித் தரவு ஏற்றப்படுகிறது..." else "Syncing satellite and GDD phenology model..."
+                            } else {
+                                yieldUi.detailText
+                            },
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricChip(
+                        if (isTa) "பரப்பளவு" else "Field Area",
+                        "${String.format(Locale.US, "%.1f", activeField.areaAcres)} ac",
+                        Modifier.weight(1f)
+                    )
+                    MetricChip(
+                        if (isTa) "வளர்ச்சி" else "Progress",
+                        yieldUi.progressDisplay,
+                        Modifier.weight(1f)
+                    )
+                    MetricChip(
+                        if (isTa) "அறுவடைக்கு" else "Harvest In",
+                        yieldUi.harvestInDisplay,
+                        Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
 }
 
 
@@ -2331,83 +2465,93 @@ fun CropCalendarModule() {
                 )
 
                 Text("Crop Sowing Calendar & Variety Guide", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text("Verified regional seeds and sowing windows from ICAR/KVK Package of Practices.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Verified regional seeds and sowing windows from ICAR/TNAU Package of Practices.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Recommended Variety: ${data?.recommendedVariety ?: "DKC 9108 (Bio-Seed)"}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = LimeAccent
-                        )
-                        Text(
-                            text = "Sowing Window: ${data?.recommendedSowingWindow ?: "June 15 - July 15 (Kharif) or Oct 15 - Nov 20 (Rabi)"}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            lineHeight = 17.sp
-                        )
-                        Text(
-                            text = "Soil Preparation: ${data?.soilPreparationSteps ?: "1 deep disc ploughing followed by 2 harrowings. Incorporate 10 tonnes/ha FYM."}",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                if (isLoadingTelemetry && data == null) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary)
                     }
-                }
-
-                // Seed Rate & Total kg needed
-                val fHa = activeField.areaAcres / 2.47105
-                val seedRate = data?.seedRatePerHaKg ?: 20.0
-                val totalSeed = data?.totalSeedRequiredKg ?: (kotlin.math.round(seedRate * fHa * 10.0) / 10.0)
-                val approxBags = data?.approxBagsNeeded ?: "${kotlin.math.ceil(totalSeed / 25.0).toInt()} bags (25kg)"
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Recommended Seed Rate", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("$seedRate kg/ha", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Column(modifier = Modifier.weight(1.5f)) {
-                                Text("Total Seed Required", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    "$totalSeed kg ($approxBags)",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = LimeAccent
-                                )
-                            }
+                } else if (data == null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Sowing Advisory Unavailable", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = GoldAccent)
+                            Text("Unable to load seed variety and rate guidance for ${activeField.cropType}. Check your network connection and retry.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
-
-                        Text(
-                            text = "Planting Geometry: ${data?.plantingGeometry ?: "60 cm x 20 cm"} · Depth: ${data?.sowingDepth ?: "3 - 5 cm"}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Recommended Variety (${data.cropName}): ${data.recommendedVariety}",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = LimeAccent
+                            )
+                            Text(
+                                text = "Sowing Window: ${data.recommendedSowingWindow}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                            Text(
+                                text = "Soil Preparation: ${data.soilPreparationSteps}",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val rawYield = data?.expectedYieldRange ?: "28-34 Q/ac"
-                    val formattedYield = if (rawYield.contains("Q", ignoreCase = true)) rawYield else "$rawYield Q/ac"
-                    val rawDuration = data?.duration ?: "110 Days"
-                    val formattedDuration = if (rawDuration.contains("D", ignoreCase = true)) rawDuration else "$rawDuration Days"
-                    MetricChip("Expected Yield", formattedYield, Modifier.weight(1f))
-                    MetricChip("Duration", formattedDuration, Modifier.weight(1f))
-                    MetricChip("Water Need", "550 mm", Modifier.weight(1f))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Recommended Seed Rate", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${data.seedRatePerHaKg} kg/ha", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                Column(modifier = Modifier.weight(1.5f)) {
+                                    Text("Total Seed Required", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "${data.totalSeedRequiredKg} kg (${data.approxBagsNeeded})",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = LimeAccent
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Planting Geometry: ${data.plantingGeometry} · Depth: ${data.sowingDepth}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val formattedYield = if (data.expectedYieldRange.contains("Q", ignoreCase = true)) data.expectedYieldRange else "${data.expectedYieldRange} Q/ac"
+                        val formattedDuration = if (data.duration.contains("D", ignoreCase = true)) data.duration else "${data.duration} Days"
+                        MetricChip("Model Benchmark", formattedYield, Modifier.weight(1f))
+                        MetricChip("Duration", formattedDuration, Modifier.weight(1f))
+                        MetricChip("Water Need", data.totalWaterRequirement, Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -2417,129 +2561,291 @@ fun CropCalendarModule() {
 
 
 @Composable
-
 fun FieldOperationModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+    var moistureData by remember { mutableStateOf<SoilMoistureDto?>(null) }
+    var sprayWindow by remember { mutableStateOf<SprayWindowDto?>(null) }
+    var isLoadingFields by remember { mutableStateOf(true) }
+    var isLoadingOps by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-
-        Column(modifier = Modifier.padding(18.dp)) {
-
-            Text("Optimal Machinery Timing & Soil Workability", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text("Schedule tilling, weeding, and tractor work based on soil moisture.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-
-
-            Surface(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = RoundedCornerShape(12.dp),
-
-                color = MaterialTheme.colorScheme.surfaceVariant,
-
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(12.dp)) {
-
-                    Text("Soil Condition: Firm & Workable", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-
-                        "Optimal time for inter-row weeding and earthing-up. Avoid heavy machinery on Friday when rains may cause soil compaction.",
-
-                        fontSize = 12.sp,
-
-                        color = MaterialTheme.colorScheme.onSurface,
-
-                        lineHeight = 17.sp
-
-                    )
-
-                }
-
-            }
-
-
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-
-                MetricChip("Soil Status", "Workable", Modifier.weight(1f))
-
-                MetricChip("Plowing", "Optimal", Modifier.weight(1f))
-
-                MetricChip("Weeding", "Due Today", Modifier.weight(1f))
-
-            }
-
+    LaunchedEffect(Unit) {
+        try {
+            isLoadingFields = true
+            val fetched = repo.getFields()
+            fields = fetched
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingFields = false
         }
-
     }
 
+    LaunchedEffect(selectedField?.id) {
+        val field = selectedField
+        if (field != null) {
+            isLoadingOps = true
+            try {
+                moistureData = repo.getSatelliteMoisture(field.id)
+                sprayWindow = repo.getSprayWindow(field.id)
+            } catch (_: Exception) {
+            } finally {
+                isLoadingOps = false
+            }
+        } else {
+            moistureData = null
+            sprayWindow = null
+        }
+    }
+
+    if (isLoadingFields) {
+        Card(
+            modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else if (fields.isEmpty() || selectedField == null) {
+        EmptyFieldStateCard(
+            title = if (isTa) "இயந்திரம் & வயல் பணி நேரம்" else "Machinery Timing & Soil Workability",
+            message = if (isTa)
+                "பதிவுசெய்த விவசாய நிலங்கள் எதுவும் இல்லை. உழவு மற்றும் இயந்திர நேர ஆலோசனைகளைப் பெற வயலைப் பதிவு செய்க."
+            else
+                "No registered fields found. Register your field on the GIS Map to calculate live soil workability and spraying/machinery windows.",
+            onActionClick = { context.startActivity(Intent(context, Screen7Activity::class.java)) }
+        )
+    } else {
+        val activeField = selectedField!!
+        val opsUi = com.geopulse.app.util.SecondaryScreenHelper.evaluateFieldWorkability(
+            cropType = activeField.cropType,
+            moisturePct = moistureData?.moisturePercentage,
+            isSafeNow = sprayWindow?.isSafeNow,
+            windKmh = sprayWindow?.currentWindKmh,
+            weatherVerdict = sprayWindow?.let { if (isTa) it.verdictTa ?: it.verdict else it.verdict },
+            isTamil = isTa
+        )
+
+        Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                FieldSelectorHeader(
+                    fields = fields,
+                    selectedField = activeField,
+                    onFieldSelected = { newField ->
+                        selectedField = newField
+                        UserSession.setSelectedFieldId(context, newField.id)
+                    }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "இயந்திரம் & மண் பணி நேரம்" else "Optimal Machinery Timing & Soil Workability",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    if (isTa) "மண் ஈரப்பதம் & வானிலை அடிப்படையில் உழவு, களை எடுத்தல் திட்டமிடல்." else "Schedule tilling, weeding, and tractor work from live soil moisture & weather.",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = if (isLoadingOps) (if (isTa) "மண் மற்றும் வானிலை சரிபார்க்கப்படுகிறது..." else "Checking live soil moisture and weather...") else opsUi.statusHeadline,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = when (opsUi.statusTier) {
+                                "UNAVAILABLE" -> MaterialTheme.colorScheme.onSurfaceVariant
+                                "CAUTION", "DRY" -> GoldAccent
+                                else -> LimeAccent
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isLoadingOps) (if (isTa) "சமீபத்திய தரவு ஏற்றப்படுகிறது..." else "Fetching live moisture and spray-window telemetry...") else opsUi.advice,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricChip(if (isTa) "ஈரப்பதம்" else "Moisture", opsUi.moistureDisplay, Modifier.weight(1f))
+                    MetricChip(if (isTa) "பணி நிலை" else "Workability", opsUi.workabilityDisplay, Modifier.weight(1f))
+                    MetricChip(if (isTa) "காற்று" else "Wind", opsUi.windDisplay, Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 
 
 @Composable
 fun FertilizationPlanModule() {
-    var nitrogenKg by remember { mutableStateOf(45f) }
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
     val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+    var fertCalc by remember { mutableStateOf<FertilizerCalcDto?>(null) }
+    var isLoadingFields by remember { mutableStateOf(true) }
+    var isLoadingCalc by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(if (isTa) "பயிர் ஊட்டச்சத்து மேலாண்மை & உர அட்டவணை" else "Targeted Crop Nutrition & Split Dosing", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(if (isTa) "பயிர் சார்ந்த ஏக்கர் அளவிலான உத்தேச உர வழிகாட்டுதல்கள். (குறிப்பு: செயற்கைக்கோள் பயிர் பசுமையை மட்டுமே அளவிடுகிறது; மண் பரிசோதனை அட்டை முடிவுகளுடன் ஒப்பிட்டு பயன்படுத்தவும்)." else "Crop-specific guideline dosage estimates per acre based on standard agronomic recommendations. (Note: Optical NDVI measures canopy greenness, not soil nutrients. Validate with physical Soil Health Card tests before application).", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(14.dp))
+    LaunchedEffect(Unit) {
+        try {
+            isLoadingFields = true
+            val fetched = repo.getFields()
+            fields = fetched
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingFields = false
+        }
+    }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isTa) "பரிந்துரைக்கப்பட்ட யூரியா அளவு" else "Guideline Urea (Nitrogen) Estimate", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 13.5.sp)
-                val bagText = if (isTa) "${nitrogenKg.toInt()} கிகி / ஏக்கர் (1 மூட்டை)" else "${nitrogenKg.toInt()} kg / acre (1 Bag)"
-                Text(bagText, fontWeight = FontWeight.Bold, color = LimeAccent, fontSize = 14.sp)
+    LaunchedEffect(selectedField?.id) {
+        val field = selectedField
+        if (field != null) {
+            isLoadingCalc = true
+            try {
+                val intel = repo.getFieldIntelligence(field.id)
+                val sat = repo.getSatelliteHealth(field.id)
+                val vigor = sat.healthStatus.takeIf { !it.contains("No ", true) && !it.contains("Unavailable", true) } ?: "Moderate"
+                val soilTexture = intel?.soilType ?: "loam"
+                fertCalc = repo.calculateFertilizer(
+                    cropType = field.cropType,
+                    areaAcres = field.areaAcres,
+                    vigorStatus = vigor,
+                    soilTexture = soilTexture
+                )
+            } catch (_: Exception) {
+                fertCalc = null
+            } finally {
+                isLoadingCalc = false
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Slider(
-                value = nitrogenKg,
-                onValueChange = { nitrogenKg = it },
-                valueRange = 25f..65f,
-                colors = SliderDefaults.colors(thumbColor = LimeAccent, activeTrackColor = EmeraldPrimary)
-            )
+        } else {
+            fertCalc = null
+        }
+    }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(if (isTa) "உரமிடும் நேர ஆலோசனை" else "Application Timing Tip", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = LimeAccent)
-                    Spacer(modifier = Modifier.height(2.dp))
+    if (isLoadingFields) {
+        Card(
+            modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else if (fields.isEmpty() || selectedField == null) {
+        EmptyFieldStateCard(
+            title = if (isTa) "பயிர் ஊட்டச்சத்து & உர அட்டவணை" else "Targeted Crop Nutrition & Split Dosing",
+            message = if (isTa)
+                "பதிவுசெய்த விவசாய நிலங்கள் எதுவும் இல்லை. உங்கள் பயிர் மற்றும் நிலப்பரப்பிற்கான உர வழிகாட்டுதல்களைப் பெற வயலைப் பதிவு செய்க."
+            else
+                "No registered fields found. Register your field crop and acreage to calculate ICAR/TNAU split fertilizer guidelines.",
+            onActionClick = { context.startActivity(Intent(context, Screen7Activity::class.java)) }
+        )
+    } else {
+        val activeField = selectedField!!
+        val calc = fertCalc
+        Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FieldSelectorHeader(
+                    fields = fields,
+                    selectedField = activeField,
+                    onFieldSelected = { newField ->
+                        selectedField = newField
+                        UserSession.setSelectedFieldId(context, newField.id)
+                    }
+                )
+                Column {
                     Text(
-                        if (isTa) "யூரியாவை லேசான மழைக்கு 12 மணி நேரத்திற்கு முன் அல்லது அதிகாலை பாசனத்திற்கு சற்று முன் பயிர் வரிசையில் இடவும்."
-                        else "Apply Urea along rows 12 hours before expected light rain or immediately before morning irrigation for best root uptake.",
+                        if (isTa) "பயிர் ஊட்டச்சத்து மேலாண்மை & உர அட்டவணை" else "Targeted Crop Nutrition & Split Dosing",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        if (isTa) "ICAR/TNAU பொது வழிகாட்டுதல் மட்டுமே (ஆய்வக மண் பரிசோதனைக்கு மாற்றல்ல; Soil Health Card கொண்டு சரிபார்க்கவும்)."
+                        else "ICAR/TNAU guideline estimates for ${activeField.cropType} (${String.format(Locale.US, "%.1f", activeField.areaAcres)} ac). Optical NDVI cannot measure soil N-P-K — verify with a lab Soil Health Card.",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        lineHeight = 17.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricChip(if (isTa) "யூரியா (தழை)" else "Urea (N)", "45 kg/ac", Modifier.weight(1f))
-                MetricChip(if (isTa) "டிஏபி (மணி)" else "DAP (P)", "30 kg/ac", Modifier.weight(1f))
-                MetricChip(if (isTa) "பொட்டாஷ் (சாம்பல்)" else "Potash (K)", "20 kg/ac", Modifier.weight(1f))
+                if (isLoadingCalc && calc == null) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary)
+                    }
+                } else if (calc == null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(if (isTa) "தற்காலிக பாதுகாப்பான வழிகாட்டுதல் (MODEL_ESTIMATED)" else "Provisional Split-Application Safety Guide", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = GoldAccent)
+                            Text(
+                                if (isTa) "ஆய்வக மண் பரிசோதனை அல்லது நேரடி இணைப்பு இல்லாததால் மொத்த அளவுகள் கணக்கிடப்படவில்லை. அதிகபட்சம் ஏக்கருக்கு 45 கிலோ யூரியாவிற்கு மேல் ஒரே முறையில் இட வேண்டாம்; மண் ஈரப்பதம் உள்ளபோது பிரித்து இடவும்."
+                                else "Live calculator is temporarily unreachable and no Soil Health Card is linked. Safe provisional rule: avoid heavy single-pass broadcast (never exceed 45 kg Urea/acre/pass) and apply only onto moist soil until verified quantities load.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                if (isTa) "மொத்த வயல் தேவை (${calc.areaAcres} ஏக்கர் · ${calc.soilTexture ?: "Loam"})"
+                                else "Field Total Estimate (${calc.areaAcres} ac · ${calc.soilTexture ?: "Loam"})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = LimeAccent
+                            )
+                            Text(
+                                "Urea: ${calc.ureaTotalKg} kg · DAP: ${calc.dapTotalKg} kg · MOP: ${calc.mopTotalKg} kg",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            calc.safetyTips.take(2).forEach { tip ->
+                                Text("• $tip", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricChip(if (isTa) "யூரியா" else "Urea", "${calc.ureaPerAcreKg} kg/ac", Modifier.weight(1f))
+                        MetricChip(if (isTa) "டிஏபி" else "DAP", "${calc.dapPerAcreKg} kg/ac", Modifier.weight(1f))
+                        MetricChip(if (isTa) "பொட்டாஷ்" else "MOP", "${calc.mopPerAcreKg} kg/ac", Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -2609,7 +2915,7 @@ fun HarvestStorageModule() {
 
                 MetricChip("Drying Time", "2-3 Days", Modifier.weight(1f))
 
-                MetricChip("Storage Risk", "Low", Modifier.weight(1f))
+                MetricChip("Grain Rule", "Keep Dry", Modifier.weight(1f))
 
             }
 
@@ -2921,249 +3227,469 @@ fun SatelliteHistoryModule() {
 
 
 @Composable
-
 fun OrganicSoilModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var fields by remember { mutableStateOf<List<FieldDto>>(emptyList()) }
+    var selectedField by remember { mutableStateOf<FieldDto?>(null) }
+    var intel by remember { mutableStateOf<FieldIntelligenceDto?>(null) }
+    var moistureData by remember { mutableStateOf<SoilMoistureDto?>(null) }
+    var isLoadingFields by remember { mutableStateOf(true) }
 
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-
-        Column(modifier = Modifier.padding(18.dp)) {
-
-            Text("Organic Soil Health & Composting", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text("Natural methods to build soil fertility without high chemical costs.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-
-
-            Surface(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = RoundedCornerShape(12.dp),
-
-                color = MaterialTheme.colorScheme.surfaceVariant,
-
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(12.dp)) {
-
-                    Text("Soil Building Recommendations", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-
-                        "Incorporate farmyard cow manure (FYM) or vermicompost before tilling. Rotating with pulse/legume crops naturally fixes atmospheric nitrogen into the soil.",
-
-                        fontSize = 12.sp,
-
-                        color = MaterialTheme.colorScheme.onSurface,
-
-                        lineHeight = 17.sp
-
-                    )
-
-                }
-
-            }
-
-
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-
-                MetricChip("Organic Carbon", "2.8% SOM", Modifier.weight(1f))
-
-                MetricChip("Soil Type", "Clay Loam", Modifier.weight(1f))
-
-                MetricChip("Microbes", "Active", Modifier.weight(1f))
-
-            }
-
+    LaunchedEffect(Unit) {
+        try {
+            isLoadingFields = true
+            val fetched = repo.getFields()
+            fields = fetched
+            selectedField = UserSession.resolveSelectedField(context, fetched)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingFields = false
         }
-
     }
 
-}
+    LaunchedEffect(selectedField?.id) {
+        val field = selectedField
+        if (field != null) {
+            try {
+                intel = repo.getFieldIntelligence(field.id)
+                moistureData = repo.getSatelliteMoisture(field.id)
+            } catch (_: Exception) {}
+        } else {
+            intel = null
+            moistureData = null
+        }
+    }
 
+    if (isLoadingFields) {
+        Card(
+            modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else if (fields.isEmpty() || selectedField == null) {
+        EmptyFieldStateCard(
+            title = if (isTa) "இயற்கை மண் வளம் & உரம்" else "Organic Soil Health & Composting",
+            message = if (isTa)
+                "பதிவுசெய்த விவசாய நிலங்கள் எதுவும் இல்லை. உங்கள் மண் வகைக்கேற்ற இயற்கை உர ஆலோசனையைப் பெற வயலைப் பதிவு செய்க."
+            else
+                "No registered fields found. Register your field to receive soil-type and crop-specific organic amendment guidance.",
+            onActionClick = { context.startActivity(Intent(context, Screen7Activity::class.java)) }
+        )
+    } else {
+        val activeField = selectedField!!
+        val soilUi = com.geopulse.app.util.SecondaryScreenHelper.evaluateOrganicSoil(
+            cropType = activeField.cropType,
+            soilType = intel?.soilType,
+            moisturePct = moistureData?.moisturePercentage,
+            isTamil = isTa
+        )
 
-
-@Composable
-
-fun AgronomistChatModule() {
-
-    val context = LocalContext.current
-
-    var messageText by remember { mutableStateOf("") }
-
-    var sentMessage by remember { mutableStateOf<String?>(null) }
-
-    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-
-            // Government Helpline Banner Card
-
-            Surface(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = RoundedCornerShape(12.dp),
-
-                color = EmeraldPrimary.copy(alpha = 0.15f),
-
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f))
-
-            ) {
-
-                Column(modifier = Modifier.padding(14.dp)) {
-
-                    Row(
-
-                        modifier = Modifier.fillMaxWidth(),
-
-                        horizontalArrangement = Arrangement.SpaceBetween,
-
-                        verticalAlignment = Alignment.CenterVertically
-
-                    ) {
-
-                        Column {
-
-                            Text("Kisan Call Center (Govt. of India)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = EmeraldPrimary)
-
-                            Text("1800-180-1551 · Free Toll-Free Helpline", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                        }
-
+        Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                FieldSelectorHeader(
+                    fields = fields,
+                    selectedField = activeField,
+                    onFieldSelected = { newField ->
+                        selectedField = newField
+                        UserSession.setSelectedFieldId(context, newField.id)
                     }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (isTa) "இயற்கை மண் வளம் & உரமிடுதல்" else "Organic Soil Health & Composting",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(soilUi.subtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(14.dp))
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Button(
-
-                        onClick = {
-
-                            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:18001801551"))
-
-                            context.startActivity(dialIntent)
-
-                        },
-
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-
-                        shape = RoundedCornerShape(10.dp),
-
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-
-                    ) {
-
-                        Icon(Icons.Default.Phone, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Text("Call Kisan Call Center (1800-180-1551)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
-
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            if (isTa) "பொதுவான இயற்கை மண் மேலாண்மை" else "General Organic Soil Guidance",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = LimeAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(soilUi.recommendation, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, lineHeight = 17.sp)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(soilUi.disclosureNote, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text("Daily 6:00 AM – 10:00 PM · Available in 22 regional languages", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
                 }
 
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricChip(if (isTa) "கரிம கார்பன்" else "Soil Carbon", soilUi.carbonDisplay, Modifier.weight(1f))
+                    MetricChip(if (isTa) "மண் வகை" else "Soil Type", soilUi.soilTypeDisplay, Modifier.weight(1f))
+                    MetricChip(if (isTa) "ஈரப்பதம்" else "Moisture", soilUi.moistureDisplay, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AgronomistChatModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val scope = rememberCoroutineScope()
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var queryText by remember { mutableStateOf("") }
+    var lastQuestion by remember { mutableStateOf<String?>(null) }
+    var activeField by remember { mutableStateOf<FieldDto?>(null) }
+    var measuredSat by remember { mutableStateOf<SatelliteRecordDto?>(null) }
+    var measuredMoisture by remember { mutableStateOf<SoilMoistureDto?>(null) }
+    var advisory by remember { mutableStateOf<CropAdvisoryDto?>(null) }
+    var aiBrief by remember { mutableStateOf<UnifiedFieldAdvisoryDto?>(null) }
+    var observationStatus by remember { mutableStateOf<String?>(null) }
+    var isLoadingAdvisory by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        isLoadingAdvisory = true
+        try {
+            val fields = repo.getFields()
+            val selected = UserSession.resolveSelectedField(context, fields)
+            activeField = selected
+            if (selected != null) {
+                measuredSat = repo.getSatelliteHealth(selected.id)
+                measuredMoisture = repo.getSatelliteMoisture(selected.id)
+                aiBrief = repo.askAgronomist(
+                    fieldId = selected.id,
+                    question = null,
+                    cropType = selected.cropType,
+                    language = if (isTa) "ta" else "en"
+                )
+            }
+            val defaultCrop = selected?.cropType ?: "Paddy"
+            advisory = repo.getCropAdvisory(defaultCrop)
+        } catch (_: Exception) {
+        } finally {
+            isLoadingAdvisory = false
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Government Helpline Banner Card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = EmeraldPrimary.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        if (isTa) "கிசான் அழைப்பு மையம் (இந்திய அரசு)" else "Kisan Call Center (Govt. of India)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = EmeraldPrimary
+                    )
+                    Text(
+                        if (isTa) "1800-180-1551 · இலவச வேளாண் உதவி எண்" else "1800-180-1551 · Free Toll-Free Helpline",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:18001801551")))
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    ) {
+                        Icon(Icons.Default.Phone, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (isTa) "கிசான் அழைப்பு மையத்தை அழைக்கவும் (1800-180-1551)" else "Call Kisan Call Center (1800-180-1551)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        if (isTa) "தினமும் காலை 6:00 – இரவு 10:00 · தமிழ் உட்பட 22 மொழிகள்" else "Daily 6:00 AM – 10:00 PM · Live human experts in 22 languages",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
+            // Section 1: Measured Field Telemetry (distinct from general guidance)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (isTa) "பதிவான வயல் அளவீடுகள் (Measured Field Data)" else "Measured Field Telemetry",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = CyanAccent
+                    )
+                    if (activeField == null) {
+                        Text(
+                            if (isTa) "பதிவுசெய்த வயல்கள் இல்லை." else "No registered field selected; showing general guidance only below.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val f = activeField!!
+                        val ndviText = measuredSat?.ndviValue?.let { String.format(Locale.US, "%.2f", it) }
+                            ?: if (isTa) "கிடைக்கவில்லை" else "Unavailable"
+                        val moistText = measuredMoisture?.moisturePercentage?.let { "${String.format(Locale.US, "%.0f", it)}%" }
+                            ?: if (isTa) "கிடைக்கவில்லை" else "Unavailable"
+                        Text(
+                            "${f.name} · ${f.cropType} · NDVI: $ndviText · Moisture: $moistText",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium
+                        )
+                        measuredSat?.disclaimer?.takeIf { it.isNotBlank() }?.let { note ->
+                            Text(note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
 
+            // Section 2: General Research Guidance (TNAU / ICAR Knowledge Base Lookup)
+            Text(
+                if (isTa) "TNAU / ICAR பொதுப் பயிர் ஆலோசனை (General Guidance)" else "General TNAU / ICAR Agricultural Guidance",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                if (isTa) "இது பொதுவான ஆராய்ச்சி ஆலோசனை (நேரடி நபர் உரையாடல் அல்ல). பயிர் பெயரை (Paddy, Corn, Wheat, Soybean) தேடவும்."
+                else "General reference knowledge (not live chat or field-measured telemetry). Query a crop (Paddy, Corn, Wheat, Soybean) below, or call 1800-180-1551 above.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-            // Agronomist Direct Advisory
+            if (isLoadingAdvisory) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary)
+            } else {
+                aiBrief?.aiAdvisory?.let { ai ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = EmeraldPrimary.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                if (isTa) "ஒருங்கிணைந்த AI ஆலோசனை (${ai.informationType} · ${ai.confidenceLevel})"
+                                else "Unified AI Decision Support (${ai.informationType} · ${ai.confidenceLevel})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = EmeraldPrimary
+                            )
+                            Text(
+                                ai.answer,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                            if (ai.minimumInfoNeeded.isNotEmpty()) {
+                                Text(
+                                    "To raise confidence: ${ai.minimumInfoNeeded.joinToString("; ")}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
 
-            Text("Certified Agronomist Consultation", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                if (activeField != null) {
+                    val f = activeField!!
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    isLoadingAdvisory = true
+                                    val saved = repo.submitObservation(f.id, "soil_moisture", 30.0, "Farmer reported dry topsoil", "%")
+                                    observationStatus = if (saved != null) "Logged: Soil Dry (30%) -> Updating AI brief" else "Could not save observation"
+                                    aiBrief = repo.askAgronomist(f.id, lastQuestion, f.cropType, if (isTa) "ta" else "en")
+                                    measuredMoisture = repo.getSatelliteMoisture(f.id)
+                                    isLoadingAdvisory = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isTa) "மண் உலர்வு (30%)" else "Log Soil Dry (30%)", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    isLoadingAdvisory = true
+                                    val saved = repo.submitObservation(f.id, "soil_moisture", 68.0, "Farmer reported moist topsoil", "%")
+                                    observationStatus = if (saved != null) "Logged: Soil Moist (68%) -> Updating AI brief" else "Could not save observation"
+                                    aiBrief = repo.askAgronomist(f.id, lastQuestion, f.cropType, if (isTa) "ta" else "en")
+                                    measuredMoisture = repo.getSatelliteMoisture(f.id)
+                                    isLoadingAdvisory = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isTa) "மண் ஈரம் (68%)" else "Log Soil Moist (68%)", fontSize = 11.sp)
+                        }
+                    }
+                    observationStatus?.let { statusMsg ->
+                        Text(statusMsg, fontSize = 11.sp, color = CyanAccent, fontWeight = FontWeight.Medium)
+                    }
+                }
 
-            Text("Dr. Elena Vance · Certified Crop Adviser (Agricultural Specialist)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            if (sentMessage != null) {
-
-                Text("You: $sentMessage", fontSize = 13.sp, color = LimeAccent, fontWeight = FontWeight.SemiBold)
-
-                Text("Dr. Vance: Received. Your Field 1 satellite greenness looks optimal. Keep soil moist through the tasseling phase.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface, lineHeight = 17.sp)
-
+                if (advisory != null) {
+                    val adv = advisory!!
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (lastQuestion != null) {
+                                Text("Query: $lastQuestion", fontSize = 12.sp, color = LimeAccent, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text("${adv.crop} (${adv.botanicalName})", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                            if (adv.recommendedVarieties.isNotEmpty()) {
+                                Text(
+                                    "Varieties: ${adv.recommendedVarieties.take(4).joinToString(", ")}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            adv.fertilizerSchedule?.let { fert ->
+                                Text(
+                                    "NPK Split: ${fert.splitSchedule}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            adv.pestAndDiseaseIpm.firstOrNull()?.let { pest ->
+                                Text(
+                                    "Key Pest (${pest.pestName}): ${pest.ipmManagement}",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Text("Source: ${adv.officialSource}", fontSize = 11.sp, color = CyanAccent)
+                        }
+                    }
+                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-
                 OutlinedTextField(
-
-                    value = messageText,
-
-                    onValueChange = { messageText = it },
-
-                    placeholder = { Text("Ask crop question...", fontSize = 12.5.sp) },
-
+                    value = queryText,
+                    onValueChange = { queryText = it },
+                    placeholder = { Text(if (isTa) "வயல் கேள்வி கேளுங்கள் (நீர், உரம், விலை)..." else "Ask about irrigation, spray, fertilizer, yield, or price...", fontSize = 12.5.sp) },
                     modifier = Modifier.weight(1f),
-
                     singleLine = true,
-
                     shape = RoundedCornerShape(12.dp)
-
                 )
-
                 IconButton(
-
                     onClick = {
-
-                        if (messageText.isNotBlank()) {
-
-                            sentMessage = messageText
-
-                            messageText = ""
-
+                        if (queryText.isNotBlank()) {
+                            val asked = queryText.trim()
+                            lastQuestion = asked
+                            queryText = ""
+                            scope.launch {
+                                isLoadingAdvisory = true
+                                val fetchedAi = repo.askAgronomist(
+                                    fieldId = activeField?.id,
+                                    question = asked,
+                                    cropType = activeField?.cropType ?: asked,
+                                    language = if (isTa) "ta" else "en"
+                                )
+                                if (fetchedAi != null) {
+                                    aiBrief = fetchedAi
+                                }
+                                val fetched = repo.getCropAdvisory(asked)
+                                if (fetched != null) {
+                                    advisory = fetched
+                                }
+                                isLoadingAdvisory = false
+                            }
                         }
-
                     },
-
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(EmeraldPrimary)
-
                 ) {
-
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White)
-
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask AI Agronomist", tint = Color.White)
                 }
-
             }
-
         }
-
     }
-
 }
 
 
 
 @Composable
 fun MarketCommodityModule() {
+    val context = LocalContext.current
     var mandiRates by remember { mutableStateOf<List<MandiPriceDto>>(emptyList()) }
+    var guidance by remember { mutableStateOf<MarketGuidanceDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
 
     LaunchedEffect(Unit) {
         val repo = GeoPulseRepository()
+        val fields = repo.getFields()
+        val selected = UserSession.resolveSelectedField(context, fields)
         mandiRates = repo.getMandiRates()
+        guidance = repo.getMarketGuidance(commodity = selected?.cropType ?: "Paddy", fieldId = selected?.id)
         isLoading = false
     }
 
     Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (isTa) "உள்ளூர் மண்டி மொத்த விலை விபரம்" else "Local Mandi Wholesale Price Bulletin", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(if (isTa) "அதிகாரப்பூர்வ AGMARKNET சராசரி மொத்த விற்பனை வழிகாட்டி (₹ / குவின்டால்). இது வரலாற்று சந்தை குறிப்பு மட்டுமே; நேரலை பங்குச் சந்தை அல்ல." else "Official AGMARKNET modal wholesale reference bulletin in ₹ / Quintal (Historical benchmark reference; not live futures market).", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (isTa) "அதிகாரப்பூர்வ AGMARKNET சராசரி மொத்த விற்பனை வழிகாட்டி (₹ / குவின்டால்). இது வரலாற்று சந்தை குறிப்பு மட்டுமே; உள்ளூர் தரம் மற்றும் ஈரப்பதத்தைப் பொறுத்து விலை மாறுபடும் — எந்த விலையும் உறுதிப்படுத்தப்படவில்லை." else "AGMARKNET modal wholesale bulletin in ₹ / Quintal. Indicative reference only — actual farm-gate price depends on grade, moisture %, and buyer fees; no price is guaranteed.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            if (mandiRates.isEmpty()) {
+            guidance?.let { g ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldPrimary.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "${g.commodity} Guidance (${g.informationType} · ${g.confidenceLevel})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = EmeraldPrimary
+                        )
+                        Text(g.farmerMessage, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Indicative Range: Rs ${g.minPrice.toInt()} – Rs ${g.maxPrice.toInt()}/q (${g.trendSummary})",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (mandiRates.isEmpty() && guidance == null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -3176,7 +3702,7 @@ fun MarketCommodityModule() {
                     ) {
                         Text(
                             if (isLoading) (if (isTa) "அக்மார்க்நெட் விலை விபரம் பெறப்படுகிறது..." else "Retrieving AGMARKNET Wholesale Bulletin...")
-                            else (if (isTa) "மண்டி விலைகள் கிடைக்கவில்லை" else "No Mandi Rates Available"),
+                            else (if (isTa) "தற்காலிக பிராந்திய விலை குறிப்பு" else "Live Market Feed Temporarily Unavailable"),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -3184,14 +3710,14 @@ fun MarketCommodityModule() {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             if (isLoading) (if (isTa) "அதிகாரப்பூர்வ APMC சந்தை நிலவரம் சரிபார்க்கப்படுகிறது..." else "Querying official APMC benchmark bulletin...")
-                            else (if (isTa) "விலை விபரங்களைப் பெற இணைய இணைப்பை சரிபார்க்கவும்." else "Connect to network to fetch AGMARKNET commodity prices."),
+                            else (if (isTa) "சந்தை விலையைச் சரிபார்க்க அருகிலுள்ள APMC மையத்தைத் தொடர்பு கொள்ளவும்." else "Check moisture/grade deduction with your local APMC yard until live feed reconnects."),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
                 }
-            } else {
+            } else if (mandiRates.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     mandiRates.forEach { rate ->
                         Surface(
@@ -3710,44 +4236,131 @@ fun MapConfigurationModule() {
 
 
 @Composable
-
 fun DataPrivacyDeletionModule() {
+    val context = LocalContext.current
+    val repo = remember { GeoPulseRepository() }
+    val scope = rememberCoroutineScope()
+    val isTa = com.geopulse.app.util.GeoLanguageManager.isTamil
+    var isExporting by remember { mutableStateOf(false) }
+    var exportStatusText by remember { mutableStateOf<String?>(null) }
+    var exportedCount by remember { mutableStateOf<Int?>(null) }
+    var totalFieldsCount by remember { mutableStateOf<Int?>(null) }
 
-    var exportCompleted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            totalFieldsCount = repo.getFields().size
+        } catch (_: Exception) {}
+    }
 
     Card(modifier = Modifier.fillMaxWidth().glassSurface(cornerRadius = 16.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-
         Column(modifier = Modifier.padding(18.dp)) {
-
-            Text("Export Certified Farm Records", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-
+            Text(
+                if (isTa) "சான்றளிக்கப்பட்ட பண்ணை பதிவுகளை ஏற்றுமதி செய்க" else "Export Certified Farm Records",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Spacer(modifier = Modifier.height(4.dp))
-
-            Text("Export verified GIS boundary parcels, spray diary, and soil hydration reports.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
+            Text(
+                if (isTa) "சரிபார்க்கப்பட்ட GIS நில எல்லைகள் மற்றும் செயற்கைக்கோள்/ஈரப்பத பதிவுகளை GeoJSON வடிவில் சேமிக்கவும்."
+                else "Export verified GIS boundary parcels and attached satellite/soil moisture telemetry as RFC 7946 GeoJSON.",
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(modifier = Modifier.height(14.dp))
 
             Button(
-                onClick = { exportCompleted = true },
+                onClick = {
+                    if (!isExporting) {
+                        isExporting = true
+                        exportStatusText = null
+                        scope.launch {
+                            val geoJson = repo.getFieldsGeoJson()
+                            isExporting = false
+                            if (geoJson == null) {
+                                exportStatusText = if (isTa)
+                                    "சர்வரில் இருந்து GeoJSON பதிவுகளைப் பெற முடியவில்லை."
+                                else
+                                    "Unable to fetch GeoJSON records from the server. Check your connection."
+                            } else if (geoJson.features.isEmpty()) {
+                                exportedCount = null
+                                exportStatusText = if (isTa)
+                                    "ஏற்றுமதி செய்ய பதிவுசெய்த வயல்கள் எதுவும் இல்லை. முதலில் GIS வரைபடத்தில் வயலைச் சேர்க்கவும்."
+                                else
+                                    "No registered field parcels found to export. Draw or add a field on the GIS Map first."
+                            } else {
+                                try {
+                                    val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
+                                    val outFile = File(exportsDir, "geopulse_fields_export.geojson")
+                                    val prettyJson = com.geopulse.app.util.SecondaryScreenHelper.serializeGeoJsonFeatureCollection(geoJson)
+                                    outFile.writeText(prettyJson)
+                                    val fileCreated = outFile.exists() && outFile.length() > 0L
+                                    val count = geoJson.features.size
+                                    if (!com.geopulse.app.util.SecondaryScreenHelper.isGeoJsonExportReady(count, fileCreated)) {
+                                        exportStatusText = if (isTa) "GeoJSON கோப்பு உருவாக்கம் தோல்வியடைந்தது." else "Export failed: output file was empty."
+                                    } else {
+                                        exportedCount = count
+                                        totalFieldsCount = count
+                                        exportStatusText = if (isTa)
+                                            "$count வயல் பதிவுகள் ${outFile.name} கோப்பில் சேமிக்கப்பட்டன."
+                                        else
+                                            "Exported $count field parcel(s) to ${outFile.absolutePath}."
+                                        val contentUri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            outFile
+                                        )
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/geo+json"
+                                            putExtra(Intent.EXTRA_STREAM, contentUri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "GeoPulse Field Records (.geojson)")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share GeoPulse GeoJSON"))
+                                    }
+                                } catch (e: Exception) {
+                                    exportedCount = null
+                                    exportStatusText = "Export failed: ${e.message}"
+                                }
+                            }
+                        }
+                    }
+                },
+                enabled = !isExporting,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White)
             ) {
-                Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (exportCompleted) "Farm Records Exported Successfully" else "Export Field Records (.geojson)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = Color.White)
+                if (isExporting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        if (exportedCount != null)
+                            (if (isTa) "மீண்டும் ஏற்றுமதி செய் ($exportedCount வயல்கள்)" else "Export Field Records Again ($exportedCount Saved)")
+                        else
+                            (if (isTa) "வயல் பதிவுகளை ஏற்றுமதி செய் (.geojson)" else "Export Field Records (.geojson)"),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = Color.White
+                    )
+                }
+            }
+
+            if (exportStatusText != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(exportStatusText!!, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricChip("Format", "GeoJSON", Modifier.weight(1f))
-                MetricChip("Records", "Field 1 Diary", Modifier.weight(1f))
-                MetricChip("Privacy", "Encrypted", Modifier.weight(1f))
+                MetricChip(if (isTa) "வடிவம்" else "Format", "GeoJSON", Modifier.weight(1f))
+                MetricChip(if (isTa) "வயல்கள்" else "Parcels", "${totalFieldsCount ?: 0} Fields", Modifier.weight(1f))
+                MetricChip(if (isTa) "கணக்கு" else "Isolation", "Per-User", Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -3757,16 +4370,24 @@ fun DataPrivacyDeletionModule() {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                        Text("Farmer Data Sovereignty & Encryption", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            if (isTa) "விவசாயி தரவு பாதுகாப்பு" else "Farmer Data Sovereignty & Isolation",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    Text("All GPS boundaries, agronomy logs, and telemetry are isolated per authenticated farmer account and encrypted at rest in PostgreSQL. You can request full data purge at any time.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+                    Text(
+                        if (isTa) "அனைத்து GPS எல்லைகளும் டெலிமெட்ரி தரவுகளும் உங்கள் அங்கீகரிக்கப்பட்ட கணக்குடன் தனித்தனியாகப் பாதுகாக்கப்படுகின்றன."
+                        else "All GPS boundaries, agronomy logs, and telemetry are isolated per authenticated farmer account in PostgreSQL with strict ownership checks on every query.",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
                 }
             }
-
         }
-
     }
-
 }
 
 

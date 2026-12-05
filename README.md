@@ -1,469 +1,238 @@
-# GeoPulse — AI-Powered Precision Agriculture Platform
+# GeoPulse
 
-[![Platform - Android](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
-[![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Database - PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018%20%2B%20PostGIS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native-000000?logo=maplibre&logoColor=white)](https://maplibre.org/)
-[![Releases - APK](https://img.shields.io/badge/Releases-Download%20APK-brightgreen?logo=github)](https://github.com/252514034sclas/GeoPulse/releases)
-[![License - Unspecified](https://img.shields.io/badge/License-Unspecified-lightgrey.svg)](#14-license)
+**Bilingual Precision Agriculture & Geospatial Field Telemetry Platform (Android + FastAPI)**
 
-> **GeoPulse** is an AI-powered precision agriculture and climate-smart farming platform engineered to assist smallholder and commercial farmers in South India. The system unites high-resolution multispectral satellite data, Open-Meteo numerical weather predictions (NWP), FAO-56 hydrological water balance modeling, and intelligent bilingual push advisories into an Android application (Kotlin & Jetpack Compose).
+[![Platform - Android](https://img.shields.io/badge/Android-API%2026--37-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Backend - FastAPI](https://img.shields.io/badge/Backend-FastAPI%20(Python%203.11%2B)-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![GIS - MapLibre](https://img.shields.io/badge/GIS-MapLibre%20Native%2011.11-396CB9?logo=maplibre&logoColor=white)](https://maplibre.org/)
+[![Database - SQLite & PostgreSQL](https://img.shields.io/badge/Database-SQLite%20%7C%20PostgreSQL%2018-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![License - Pending](https://img.shields.io/badge/License-Unspecified%20(Pending)-lightgrey)](#license-status)
 
----
+GeoPulse helps smallholder farmers, agronomists, and agricultural researchers monitor field parcels using satellite Earth observation, numerical weather forecasts, FAO-56 hydrological water balance modeling, agricultural land suitability validation, and bilingual English/Tamil advisories. It powers the **Android (Jetpack Compose) mobile app** in this repository and the separate **[GeoPulse-Web](https://github.com/252514034sclas/GeoPulse-Web)** React farmer web client from a shared Python FastAPI backend that runs out of the box on local SQLite or PostgreSQL 18.
 
-## 1. Problem Statement & Project Objectives
-
-Smallholder farmers across Tamil Nadu and the Cauvery Delta face escalating climate volatility, unseasonal rainfall squalls, rising input costs, and declining groundwater tables. Critical agronomic decisions—such as foliar nutrient spraying, irrigation scheduling, and pest intervention—are frequently conducted without microclimate verification, leading to chemical drift, wash-off, and yield loss.
-
-**GeoPulse addresses these challenges by:**
-1. **Precision Field Boundary Monitoring:** Allowing farmers to draw and save field boundary parcels on MapLibre satellite basemaps.
-2. **FAO-56 Irrigation Scheduling:** Calculating daily crop evapotranspiration ($ET_c$) and root-zone water depletion to prevent over-irrigation.
-3. **Microclimate Spray Windows:** Evaluating wind squalls, Delta T ($\Delta T$), and rain probability to calculate safe spraying hours.
-4. **Bilingual Advisory Intelligence:** Generating field-specific recommendations in **Tamil (தமிழ்)** and **English**.
+[Quick Start](#quick-start) · [Architecture](#architecture) · [Screenshots](#screenshots) · [Provider Transparency](#data-sources--honesty-guarantees) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 ---
 
-## 2. Notification Subsystem Verification Status
+## Why GeoPulse?
 
-In accordance with the November 30, 2026 notification delivery closure audit and real FCM push integration mission, the exact status of the notification and scheduler subsystem is documented below:
+Climate variability, unseasonal wind squalls, and declining groundwater make daily field decisions costly for smallholder farmers:
+- **Spraying in high wind or high evaporation ($\Delta T$)** causes chemical drift and crop burn.
+- **Irrigating without water-balance context** wastes groundwater when rainfall is imminent or root-zone moisture is adequate.
+- **Generic agricultural apps** frequently hide stale data, invent satellite metrics during cloudy monsoon periods, or lock core tooling behind cloud accounts.
 
-> [!NOTE]
-> **Test Suite Re-run Distinction:** A total of **118 backend tests** and **28 Android unit tests** have been directly and independently re-executed in this environment with 100% passing results:
-> - **Backend Notification Suites (42 tests):** `test_fcm_real_integration.py` (7 tests: 5 channels, multicast, multi-device delivery, stale token deactivation, truthful status, 7 bilingual rules), `test_production_delivery_closure.py` (8 tests: restart recovery, advisory lock concurrency, quiet hours bypass), `test_fcm_notifications.py` (7 tests: token lifecycle, preferences, anti-IDOR, read tracking), and `test_notification_audit.py` (20 tests: decision engine rules and deduplication).
-> - **Backend Weather Accuracy Suite (20 tests):** `test_weather_accuracy_audit.py` (20 tests).
-> - **Backend Satellite & AI Prediction Suites (56 tests):** `test_complete_satellite_pipeline.py` (19 tests), `test_agricultural_prediction_engine.py` (15 tests), `test_satellite_p0_fixes.py` (15 tests), and `test_intelligence_endpoints_live.py` (7 tests).
-> - **Android Unit Test Suite (28 tests):** `./gradlew testDebugUnitTest` (28 tests: gestures, localization, navigation, field security).
-
-> [!IMPORTANT]
-> **Firebase Configuration Disclosure:** The committed `app/google-services.json` contains a development template (`geopulseDummyKey2026SecureLocalDevOnly`) strictly required to satisfy the Gradle Google Services build plugin. It is **NOT** connected to an active production Firebase project and is **NOT** production-ready. Furthermore, the backend operates in local `SIMULATION_MODE` because no production Google Service Account key is configured in the environment. Genuine FCM HTTP v1 delivery is fully wired in `fcm_service.py` and activates automatically when credentials (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) are provided.
-
-| Capability | Correct Status | Operational Reality |
-|---|---|---|
-| **Weather decision generation** | **Implemented & Tested** | 7 agricultural rules evaluated (spray safety, rain postponement, heatwave, crop water stress, fertilizer top-dressing). Verified via 20/20 automated tests. |
-| **Tamil and English advisories** | **Implemented & Tested** | Decision engine outputs dual-language advisories answering the 4 farmer questions: What to do, When to do it, Why to do it, and Consequence of ignoring. |
-| **Android notification channels** | **Implemented & Tested** | 5 exact channels configured: `geopulse_critical` (IMPORTANCE_HIGH), `geopulse_weather` (IMPORTANCE_HIGH), `geopulse_irrigation` (IMPORTANCE_DEFAULT), `geopulse_crop_health` (IMPORTANCE_DEFAULT), and `geopulse_agronomy` (IMPORTANCE_DEFAULT). |
-| **Android 13+ permission & routing** | **Implemented & Tested** | `POST_NOTIFICATIONS` runtime check in `MainActivity` and `Screen7Activity`. Single-top intent routing via `onNewIntent` and `FLAG_ACTIVITY_SINGLE_TOP` prevents duplicate activities. |
-| **PostgreSQL notification persistence** | **Implemented & Tested** | Generated advisories and delivery tracking logs are committed to `notification_events` and `notification_deliveries` tables with foreign keys and deduplication hashes. |
-| **Multi-worker advisory locking** | **Implemented & Tested** | PostgreSQL session-level distributed advisory lock (`SELECT pg_try_advisory_lock(88291044)`) prevents concurrent workers from running duplicate evaluations. |
-| **Scheduler restart recovery** | **Implemented & Tested** | Scheduler queries `NotificationEventModel.created_at` on startup to recover `_last_run_at` and `_last_daily_run_date`, preventing duplicate morning runs after server restarts. |
-| **Quiet-hours emergency bypass** | **Implemented & Tested** | CRITICAL and HIGH priority weather warnings bypass 22:00–06:00 IST quiet hours; LOW and MEDIUM routine advisories are suppressed during quiet hours. |
-| **FCM HTTP v1 configuration** | **Implemented & Tested in Simulation** | Environment variable credential loading (`FIREBASE_CREDENTIALS_JSON` / `FIREBASE_SERVICE_ACCOUNT_KEY`) verified. Real-time status reported at `GET /api/v1/notifications/fcm/status`. Multicast delivery supported. |
-| **Stale token auto-deactivation** | **Implemented & Tested** | When FCM returns unregistered or entity-not-found errors, the device token is deactivated (`is_active = False`) in PostgreSQL to prevent dead delivery attempts. |
-| **Multi-device delivery per farmer** | **Implemented & Tested** | Farmers can register multiple devices (phones, tablets); notification evaluations automatically dispatch to all active registered devices. |
-| **Live remote FCM delivery** | **Pending production credentials and cloud deployment** | Backend operates in `SIMULATION_MODE`. No production Google Service Account key is configured in the environment. Real FCM messages are NOT transmitted across the public internet to Google FCM servers. |
-| **In-process scheduler** | **Implemented & Tested** | Asynchronous in-process timer daemon running inside Uvicorn, evaluating daily at 06:00 IST in `Asia/Kolkata`. |
-| **External cloud scheduler** | **Not deployed** | Dedicated cloud cron/scheduler infrastructure (e.g., AWS EventBridge, GCP Cloud Scheduler, Celery Beat) is not deployed in this environment. |
-| **Emulator notification UI** | **Verified** | Tested on `emulator-5554` (`sdk_gphone16k_x86_64`); in-app Alert Center (Screen 10) successfully renders active bilingual advisories. |
-| **Physical fleet delivery** | **Pending** | Multi-device physical fleet acceptance testing remains pending live production rollout. Tested on individual test phone via ADB bridge. |
+**What makes GeoPulse technically interesting:**
+- **Zero-fabrication contract:** Satellite indices (`NDVI`, `NDMI`), weather models, mandi feeds, and export geometry explicitly separate `OBSERVED`, `DERIVED`, `ESTIMATED`, and `UNAVAILABLE` states instead of falling back to invented values.
+- **Dual-source STAC + raster processing:** Queries ESA Sentinel-2 L2A (Microsoft Planetary Computer) and ISRO NRSC Bhoonidhi catalogs with memory-mapped COG/GeoTIFF polygon windowing (`shapely`, `tifffile`, `pyproj`, `numpy`).
+- **Agronomic physics engine:** Implements Penman-Monteith FAO-56 root-zone depletion, crop coefficients ($K_c$), Growing Degree Days (GDD), and Stull (2011) psychrometric $\Delta T$ spray windows.
+- **No paid accounts required to start:** Keyless Open-Meteo weather, local SQLite storage, simulated FCM mode, and 125 offline-safe CI tests run cleanly after cloning.
 
 ---
 
-## 3. General Platform Feature Verification Matrix
+## Screenshots
 
-| Feature / Subsystem | Implementation Status | Verification Evidence | Operational Details |
-|---|---|---|---|
-| **Android Application** | **Implemented & Verified** | 28 automated unit tests passed | 30 Compose screens; MapLibre native GIS; bilingual engine |
-| **Field Management** | **Implemented & Verified** | Live API & PostgreSQL tests | GeoJSON parcel boundary storage; centroid Shoelace calculation |
-| **Weather & Spray Safety** | **Implemented & Verified** | 20 weather tests passed | Open-Meteo live NWP ingestion; spray drift risk evaluation |
-| **FAO-56 Hydrology** | **Implemented & Verified** | Live endpoint returns 200 OK | Penman-Monteith ET0 modeling & phenological Kc water balance |
-| **Bilingual Localization** | **Implemented & Verified** | String bundle tests pass | 100% English and Tamil UI coverage with persistent selection |
-| **In-App Advisories** | **Implemented & Verified** | Verified on emulator UI | Screen 10 Alert Center renders Tamil & English field advisories |
-| **Satellite STAC Discovery** | **Partially Verified** | STAC API returns scene metadata | Genuine ESA metadata; spectral indices use Field 1 cache |
-| **Physical Device Testing** | **Tested via ADB Bridge** | Single phone tested (OPPO CPH2761) | Physical fleet rollout pending live field distribution |
+Verified captures from the GeoPulse Android debug build running against the local FastAPI backend:
 
----
+| Field Dashboard | Interactive GIS Map | Weather & Spray Advisory | Farm Advisories Center |
+|:---:|:---:|:---:|:---:|
+| ![Field Dashboard](docs/screenshots/01_dashboard_home.png) | ![GIS Satellite Map](docs/screenshots/02_gis_satellite_map.png) | ![Weather Advisory](docs/screenshots/03_field_weather.png) | ![Farm Advisories](docs/screenshots/05_farm_advisories_notifications.png) |
+| *Field status, model state, and quick telemetry* | *MapLibre satellite basemap & controls* | *Open-Meteo wind/spray safety window* | *Prioritized push & rule alerts* |
 
-## 4. Technology Stack
+<details>
+<summary>More screenshots (Tamil localization, soil moisture model, mandi board, launcher icon)</summary>
 
-```
-Mobile Client (Android):
-├── Language: Kotlin 2.0
-├── UI Toolkit: Jetpack Compose & Material Design 3
-├── GIS Mapping: MapLibre Native SDK (v11.5.1)
-├── Networking: Retrofit 2, OkHttp 4, Gson
-└── Architecture: MVVM with Repository Pattern
+| Tamil Localization (தமிழ்) | Soil Water Balance | Mandi Commodity Board | Adaptive Launcher Icon |
+|:---:|:---:|:---:|:---:|
+| ![Tamil Localization](docs/screenshots/04_weather_tamil_localization.png) | ![Soil Moisture](docs/screenshots/06_soil_moisture_irrigation.png) | ![Mandi Rates](docs/screenshots/07_mandi_commodity_rates.png) | ![Launcher Icon](docs/screenshots/08_android_launcher_icon.png) |
 
-Backend Core:
-├── Framework: FastAPI 0.115 (Python 3.11 asynchronous)
-├── ORM & Spatial: SQLAlchemy 2.0, GeoAlchemy2, Shapely
-├── Database: PostgreSQL 18.7 with PostGIS 3.5 (or local SQLite for dev)
-├── Security: PBKDF2-HMAC-SHA256 (600,000 rounds), HMAC-SHA256 JWT
-└── Concurrency: PostgreSQL distributed advisory locks (pg_try_advisory_lock)
+</details>
 
-External Data Providers:
-├── Weather: Open-Meteo High-Resolution NWP (ECMWF / GFS)
-├── Satellites: ESA Copernicus Sentinel-2C L2A & ISRO Bhoonidhi STAC
-└── Commodity Markets: Agmarknet & Data.gov.in API
-```
+> **Media Note:** GeoPulse currently ships verified static screenshots in [docs/screenshots/](docs/screenshots). Recorded demo GIF/video footage is not yet included in the repository.
 
 ---
 
-## 5. Repository Project Structure
+## Core Capabilities
 
-```
-GeoPulse/
-├── app/                                  # Android Application (Kotlin + Jetpack Compose)
-│   ├── src/main/java/com/geopulse/app/
-│   │   ├── MainActivity.kt               # Main entry point & runtime permission routing
-│   │   ├── GeoComponents.kt              # Core Compose UI components & 30 farm screens
-│   │   ├── Screen1Activity.kt...         # Dedicated Activity controllers for key workflows
-│   │   ├── network/                      # Retrofit REST API client, services & DTO models
-│   │   │   ├── ApiClient.kt              # Retrofit & OkHttp client with auth interceptor
-│   │   │   ├── GeoPulseApiService.kt     # Retrofit endpoint declarations
-│   │   │   ├── GeoPulseRepository.kt     # Repository pattern data layer
-│   │   │   └── NetworkModels.kt          # Serialized network data transfer objects
-│   │   ├── notifications/                # Firebase Cloud Messaging & notification channels
-│   │   ├── map/                          # MapLibre native GIS map components & basemaps
-│   │   │   └── MapLibreGisMap.kt         # Vector/raster basemap rendering & polygon layer
-│   │   ├── ui/premium/                   # Modern Material 3 dashboard & telemetry cards
-│   │   └── util/                         # GeoLanguageManager (Tamil/English localization)
-│   ├── src/main/res/                     # Drawables, layouts, vector assets & security configs
-│   └── src/test/                         # Android automated unit tests (28 tests)
-│
-├── backend/                              # Python FastAPI REST API Backend
-│   ├── main.py                           # FastAPI application entry point & 61 route handlers
-│   ├── database.py                       # SQLAlchemy engine, session maker & connection pool
-│   ├── models.py                         # SQLAlchemy ORM models (Fields, Satellite, Alerts)
-│   ├── schemas.py                        # Pydantic request/response validation schemas
-│   ├── adapters/                         # External satellite & climate provider adapters
-│   │   ├── isro_bhoonidhi_adapter.py     # Official ISRO / NRSC Bhoonidhi STAC adapter
-│   │   ├── copernicus_adapter.py         # ESA Copernicus Data Space Sentinel-2 adapter
-│   │   └── nasa_power_adapter.py         # NASA POWER agroclimatology adapter
-│   ├── services/                         # Core agronomic intelligence & prediction engines
-│   │   ├── agricultural_decision_engine.py   # 7-rule bilingual advisory engine
-│   │   ├── agricultural_prediction_engine.py # FAO-56, GDD thermal time & spray safety
-│   │   ├── multi_source_satellite_service.py # Dual-source satellite evaluator
-│   │   ├── bhoonidhi_raster_service.py       # LISS-III GeoTIFF windowing & DN ratios
-│   │   ├── fcm_service.py                    # Firebase Cloud Messaging HTTP v1 client
-│   │   └── notification_scheduler.py         # In-process asyncio advisory scheduler
-│   ├── requirements.txt                  # Python package dependencies
-│   ├── .env.example                      # Environment variables template
-│   └── test_*.py                         # Comprehensive backend test suites (161 tests)
-│
-├── docs/                                 # Technical Architecture & Developer Guides
-│   ├── api/                              # REST API reference documentation
-│   ├── architecture/                     # System architecture & decision engine designs
-│   ├── evaluation/                       # December 2 evaluation & viva checklist
-│   ├── satellite-data/                   # Remote sensing methodology & Bhoonidhi setup guide
-│   ├── screenshots/                      # 8 verified application runtime screenshots
-│   ├── setup/                            # Step-by-step Android, Backend & Local dev guides
-│   └── testing/                          # Testing & validation documentation
-│
-├── project-context/                      # Authoritative Project Status & Issue Registers
-│   ├── CURRENT_PROJECT_STATUS.md         # Single authoritative source of truth (v2.5.0)
-│   └── KNOWN_ISSUES.md                   # Comprehensive scientific & runtime issue register
-│
-├── CONTRIBUTING.md                       # Contributor guide for first-time open-source devs
-└── README.md                             # Project landing page & quick start documentation
-```
+- **Parcel Mapping, Land Suitability Gate & Spatial Export:** Draw polygons on MapLibre Native satellite basemaps, verify agricultural suitability against ESA WorldCover + OSM building footprints + Sentinel-2 NDVI/NDBI (`POST /api/v1/fields/validate-land`), inspect parcel geometry, and export valid GeoJSON (`"geometry": null` explicitly emitted when a parcel has no polygon) via Android `FileProvider` sharing.
+- **Unified Farmer Intelligence & Agronomy:** Stage-aware FAO-56 water balance (with paddy rice standing-water vs. upland checks), ICAR/TNAU fertilizer split schedules, IPM-first pest guides, Soil Health Card overrides, and farmer observation check-ins (`GET /api/v1/intelligence/unified/{field_id}`).
+- **Meteorology & Spray Safety:** Hourly forecasts via Open-Meteo NWP paired with wind-gust, rain-postponement, and $\Delta T$ drift checks.
+- **Hydrology & Phenology:** Daily crop evapotranspiration ($ET_c$), depletion modeling, and GDD tracking (explicitly labeled as physical model estimates, not in-situ soil probes or guaranteed yield forecasts).
+- **Bilingual Advisories & Push Notifications:** Dual English and Tamil alerts across 5 Android notification channels (`geopulse_critical`, `geopulse_weather`, `geopulse_irrigation`, `geopulse_crop_health`, `geopulse_agronomy`), backed by PostgreSQL advisory locking (`pg_try_advisory_lock`) in production mode.
+- **Honest Degradation on Secondary Screens:** Missing yield inputs, unavailable soil measurements, empty exports, and unconfigured password-reset email (`DELIVERY_UNAVAILABLE`) surface explicit states rather than synthetic defaults.
 
 ---
 
-## 6. System Architecture
+## Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Client ["Android Mobile Client"]
-        ComposeUI["Jetpack Compose UI (30 Screens)"]
-        MapEngine["MapLibre Native GIS Engine"]
-        LanguageMgr["GeoLanguageManager (EN / TA)"]
-        NetClient["Retrofit2 / OkHttp4 Client"]
+flowchart LR
+    subgraph Android ["Android Client (Kotlin 2.2 · Compose · MapLibre 11.11)"]
+        UI["30 Compose Screens & GeoComponents"]
+        Map["MapLibre Native GIS Engine"]
+        Lang["GeoLanguageManager (EN / TA)"]
+        Net["Retrofit 2 + OkHttp 4 Client"]
     end
 
-    subgraph Backend ["FastAPI Backend (Port 8000)"]
-        APIRouter["FastAPI Endpoints (61 Routes)"]
-        AuthModule["Auth & Rate Limiter (PBKDF2 / JWT)"]
-        Scheduler["Asyncio Timer Daemon (Asia/Kolkata)"]
-        
-        subgraph Engines ["Agronomic Decision Subsystem"]
-            IrrigationEng["FAO-56 Irrigation Engine"]
-            WeatherEng["Weather & Spray Risk Engine"]
-            DecisionRules["7-Rule Advisory Engine"]
-        end
+    subgraph Backend ["FastAPI Backend (Python 3.11+ · Port 8000)"]
+        API["REST API & Auth (PBKDF2 / HS256 JWT)"]
+        Sched["Asyncio Advisory Scheduler (IST)"]
+        Agro["FAO-56, GDD & Spray Risk Engines"]
+        Raster["STAC Discovery & GeoTIFF Processor"]
     end
 
-    subgraph Database ["Data Persistence"]
-        Postgres[("PostgreSQL 18.7 + PostGIS (15 Tables)")]
-    end
+    DB[("SQLite (Dev) / PostgreSQL 18 (Prod)")]
+    Ext["Open-Meteo (Keyless) · Sentinel-2 STAC (Keyless) · Optional Bhoonidhi / AGMARKNET / FCM"]
 
-    subgraph External ["External Services"]
-        NWP["Open-Meteo Weather API"]
-        STAC["Planetary Computer / Bhoonidhi STAC"]
-    end
-
-    ComposeUI --> MapEngine
-    ComposeUI --> LanguageMgr
-    ComposeUI --> NetClient
-    NetClient -- "REST / JWT" --> APIRouter
-    APIRouter --> AuthModule
-    APIRouter --> Engines
-    Scheduler --> DecisionRules
-    Engines --> Postgres
-    WeatherEng --> NWP
-    APIRouter --> STAC
+    UI --> Map
+    UI --> Lang
+    UI --> Net
+    Net -- "JSON / JWT" --> API
+    API --> Agro
+    API --> Raster
+    Sched --> Agro
+    API --> DB
+    Sched --> DB
+    Agro --> Ext
+    Raster --> Ext
 ```
 
----
-
-## 7. Application Screenshots
-
-The screenshots below illustrate genuine runtime execution captured from the application:
-
-| Main Dashboard | Interactive GIS Map (Fullscreen) | Weather & Spray Window |
-|:---:|:---:|:---:|
-| ![Main Dashboard](docs/screenshots/01_dashboard_home.png) | ![GIS Satellite Map](docs/screenshots/02_gis_satellite_map.png) | ![Field Weather](docs/screenshots/03_field_weather.png) |
-| *Unified farm metrics & crop condition* | *Edge-to-edge MapLibre satellite GIS* | *Hourly forecast & spray drift safety* |
-
-| Tamil Localization | In-App Alert Center | Soil Moisture & Hydration |
-|:---:|:---:|:---:|
-| ![Tamil Weather](docs/screenshots/04_weather_tamil_localization.png) | ![Alert Center](docs/screenshots/05_farm_advisories_notifications.png) | ![Soil Moisture](docs/screenshots/06_soil_moisture_irrigation.png) |
-| *Full Tamil (தமிழ்) translation* | *Bilingual agricultural advisories* | *FAO-56 root depletion balance* |
-
-| Mandi Commodity Rates | Production Launcher Icon |
-|:---:|:---:|
-| ![Mandi Rates](docs/screenshots/07_mandi_commodity_rates.png) | ![Launcher Icon](docs/screenshots/08_android_launcher_icon.png) |
-| *Agmarknet daily mandi prices* | *Verified adaptive launcher icon* |
+Deep component documentation lives in [docs/architecture/SYSTEM_ARCHITECTURE.md](docs/architecture/SYSTEM_ARCHITECTURE.md), [docs/api/API_REFERENCE.md](docs/api/API_REFERENCE.md), and [docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md).
 
 ---
 
-## 8. Download & Releases (Official Android APK)
+## Technology Stack
 
-GeoPulse provides pre-built, production-signed Android APK binaries for farmers, field officers, agronomists, and developers. Every release artifact is automatically compiled, cryptographically signed, verified, and published through GitHub Actions.
+| Layer | Technologies Used |
+|---|---|
+| **Android App** | Kotlin `2.2.10`, Jetpack Compose BOM `2026.02.01`, Material 3, MapLibre Native `11.11.0`, Retrofit `2.11.0`, OkHttp `4.12.0`, Firebase BoM `33.12.0` (`minSdk 26`, `compileSdk`/`targetSdk 37`, AGP `9.4.1`) |
+| **Backend API** | Python `3.11+`, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy `2.0`, Alembic, `httpx`, `psycopg2-binary` |
+| **Geospatial & Raster** | `shapely`, `numpy`, `tifffile`, `pyproj`, `pillow` |
+| **Auth & Security** | PBKDF2-HMAC-SHA256 (`600,000` rounds), HMAC-SHA256 JWT (requires generated `SECRET_KEY` — blank/example keys fail startup safely), sliding-window rate limiting |
+| **Databases** | Zero-setup local SQLite (default `.env` quick start) or PostgreSQL `18` (`scram-sha-256` recommended) |
 
-### 8.1 Official Release Channels
+---
 
-| Channel | Direct Link | Description | Target Audience |
+## Quick Start
+
+GeoPulse is designed so new contributors can run the backend, build the Android app, and execute offline unit tests **without registering any third-party cloud keys**.
+
+### 1. Start the Backend (Windows / macOS / Linux)
+
+```bash
+git clone https://github.com/252514034sclas/GeoPulse.git
+cd GeoPulse/backend
+
+# Create & activate virtual environment
+# Windows (PowerShell): python -m venv venv && .\venv\Scripts\Activate.ps1
+# macOS / Linux:        python3 -m venv venv && source venv/bin/activate
+
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Create your local `backend/.env` (never committed; excluded in `.gitignore`) and generate a unique `SECRET_KEY`:
+
+```bash
+# Windows: copy .env.example .env
+# macOS / Linux: cp .env.example .env
+
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Paste that output into `SECRET_KEY=` in `backend/.env`. Leave `DATABASE_URL=sqlite:///./geopulse.db` as-is for zero-setup SQLite, then launch FastAPI:
+
+```bash
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Verify at [http://localhost:8000/health](http://localhost:8000/health) or explore routes in Swagger UI at [http://localhost:8000/docs](http://localhost:8000/docs). Register a fresh farmer account via `POST /api/v1/auth/register` or directly in the Android app.
+
+> **PostgreSQL 18 Users:** See [docs/setup/BACKEND_SETUP.md](docs/setup/BACKEND_SETUP.md) for `scram-sha-256` configuration and `alembic upgrade head`. Never reuse development credentials shown in historical docs or commits.
+
+### 2. Build & Run the Android App
+
+- **Requirements:** Android Studio with **SDK Platform 37** (`API 37`), **Java 17+** (Android Studio's bundled JetBrains Runtime `jbr` works out of the box), and Gradle Wrapper (`.\gradlew.bat` on Windows, `./gradlew` on macOS/Linux).
+- Open the root `GeoPulse/` folder in Android Studio and wait for Gradle sync, or test via terminal:
+
+```bash
+# Windows (PowerShell, if JAVA_HOME is not set):
+# $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"; $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+.\gradlew.bat testDebugUnitTest lintDebug assembleDebug --no-daemon
+
+# macOS / Linux:
+./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+```
+
+- **Emulator networking:** Android Emulator reaches the host backend automatically at `http://10.0.2.2:8000/`.
+- **Physical phone over USB:** Run `adb reverse tcp:8000 tcp:8000` and configure `http://127.0.0.1:8000/` in app settings (or use your host LAN IP over shared Wi-Fi).
+
+### 3. Companion Web Client (`GeoPulse-Web`)
+
+The farmer-facing React + TypeScript website lives in its own dedicated repository: **[https://github.com/252514034sclas/GeoPulse-Web](https://github.com/252514034sclas/GeoPulse-Web)**.
+
+It shares this exact FastAPI backend, PostgreSQL/SQLite database, JWT authentication, Agricultural Land Suitability validation (`POST /api/v1/fields/validate-land`), and Unified Field Intelligence engine (`GET /api/v1/intelligence/unified/{field_id}`). Configure `CORS_ALLOWED_ORIGINS` in `backend/.env` with your website origin (never `*` in production).
+
+---
+
+## Data Sources & Honesty Guarantees
+
+| Provider / Capability | API Key Required? | Behavior Without Credentials | Verified Status & Caveats |
 |---|---|---|---|
-| **Latest Release (APK)** | [**Download Latest APK**](https://github.com/252514034sclas/GeoPulse/releases/latest) | Official stable Android release package (`GeoPulse-v*.apk`) | Farmers & General Users |
-| **All Releases & History** | [**Browse All Releases**](https://github.com/252514034sclas/GeoPulse/releases) | Full repository of current and historical version releases | Maintainers & Auditors |
-| **Git Release Tags** | [**View Release Tags**](https://github.com/252514034sclas/GeoPulse/tags) | Semantic version tags linked to exact Git commit trees | Developers |
-| **Changelog** | [**CHANGELOG.md**](CHANGELOG.md) | Detailed version history, new features, bug fixes, and security patches | All Users |
+| **Open-Meteo Weather (NWP)** | No (keyless) | Live forecast/archive active | Live NWP model data (CC BY 4.0 attribution; commercial use requires an Open-Meteo license) |
+| **Copernicus Sentinel-2 L2A (Planetary Computer STAC)** | No (keyless STAC) | Live metadata & COG raster windowing | Requires cloud-free passes; falls back to `UNAVAILABLE` / FAO-56 estimate when occluded |
+| **ISRO / NRSC Bhoonidhi STAC** | Optional (`BHOONIDHI_*`) | Reports `NOT_CONFIGURED` | EOS-04 SAR soil moisture remains `NOT_IMPLEMENTED` (`measured_value: null`) |
+| **AGMARKNET / `data.gov.in` Mandi Feed** | Optional (`DATA_GOV_IN_API_KEY`) | `/api/v1/mandi/prices` returns `UNAVAILABLE` (`[]`) | No historical benchmark sample rows or trends are fabricated |
+| **Firebase Cloud Messaging (HTTP v1)** | Optional (`FIREBASE_CREDENTIALS*`) | Backend defaults cleanly to `SIMULATION_MODE` | Android `google-services.json` targets `com-geopulse-app-1b5ef`; genuine HTTP v1 delivery verified on `emulator-5554` when service-account JSON is set locally; physical fleet rollout pending |
+| **Password Reset Email (SMTP)** | Optional | Returns `DELIVERY_UNAVAILABLE` | Never fabricates sent confirmation |
+
+For full methodology and limitations, see [docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md) and [project-context/KNOWN_ISSUES.md](project-context/KNOWN_ISSUES.md).
 
 ---
 
-### 8.2 System Requirements
+## Verified Test Results
 
-- **Operating System:** Android 8.0 Oreo (API level 26) or higher.
-- **Target Platform:** Android 16 (API level 37) with modern Material Design 3.
-- **Architectures:** Universal multi-architecture build (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
-- **Permissions Required:** 
-  - Location (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) — for field parcel geofencing and microclimate coordinates.
-  - Notifications (`POST_NOTIFICATIONS` on Android 13+) — for critical weather squall and irrigation advisories.
-  - Network (`INTERNET`, `ACCESS_NETWORK_STATE`) — for satellite STAC metadata and Open-Meteo NWP synchronization.
+All checks below reflect directly observed runs in this workspace (see [docs/testing/TESTING_AND_VALIDATION.md](docs/testing/TESTING_AND_VALIDATION.md) for exact command details):
 
----
-
-### 8.3 Step-by-Step Android Sideloading Instructions
-
-Because GeoPulse is distributed directly via GitHub Releases as an APK package, follow these straightforward steps to install it on your Android phone or tablet:
-
-1. **Download the APK:**
-   - On your Android device, open Chrome (or any mobile browser) and navigate to the [**GeoPulse Latest Release**](https://github.com/252514034sclas/GeoPulse/releases/latest).
-   - Under the **Assets** accordion at the bottom of the release, tap `GeoPulse-vX.Y.Z.apk` to download the package.
-2. **Open the Downloaded File:**
-   - Pull down your notification shade and tap the download completion banner, or open your device's **Files / Downloads** app and tap the APK file.
-3. **Allow Installation from Unknown Sources:**
-   - If prompted: *"For your security, your phone is not allowed to install unknown apps from this source"*:
-     - Tap **Settings** in the dialog prompt.
-     - Toggle **Allow from this source** (or *Install unknown apps*) to **ON**.
-     - Press the back button to return to the package installer.
-4. **Complete Installation:**
-   - Tap **Install**. Once finished, tap **Open** to launch GeoPulse.
-   - Grant Location and Notification permissions when prompted to enable real-time field weather alerts.
-
----
-
-### 8.4 Cryptographic Checksum & Signature Verification
-
-To guarantee that your downloaded APK has not been modified or corrupted in transit, verify its cryptographic SHA-256 hash against the official `.sha256` checksum published alongside the release:
-
-- **Windows (PowerShell):**
-  ```powershell
-  Get-FileHash -Algorithm SHA256 .\GeoPulse-v1.1.0.apk
-  ```
-- **macOS / Linux (Bash/Zsh):**
-  ```bash
-  sha256sum GeoPulse-v1.1.0.apk
-  ```
-
-Compare the computed hash string with the value in `GeoPulse-vX.Y.Z.apk.sha256`. They must match exactly.
-
-#### Official Signing Certificate Details
-All official GeoPulse APKs are signed with the dedicated GeoPulse production release key using Android APK Signature Scheme v2/v3:
-- **Owner:** `CN=GeoPulse Production Release, OU=Agricultural Engineering, O=GeoPulse Technologies, L=Chennai, ST=Tamil Nadu, C=IN`
-- **Certificate SHA-256 Fingerprint:** `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143`
-
----
-
-### 8.5 Security Notice
-
-> [!CAUTION]
-> **Official Distribution Only:** Only download and install GeoPulse APKs from the official GitHub repository releases page (`https://github.com/252514034sclas/GeoPulse/releases`). GeoPulse Technologies does **NOT** distribute binaries through third-party APK aggregator websites, unverified Telegram channels, or mirror links. Official releases will always be accompanied by verified SHA-256 checksums and signed with the official certificate above.
-
----
-
-## 9. Quick Start & Contributor Setup Guide
-
-GeoPulse can be run locally in minutes. The backend supports **zero-configuration local SQLite** for fast setup, as well as **PostgreSQL 18** for full production capability.
-
-### 9.1 Prerequisites
-
-Before getting started, ensure you have the following installed on your machine:
-
-| Component | Minimum Version | Recommended Tool / Notes |
+| Check | Scope & Environment | Latest Observed Result |
 |---|---|---|
-| **Python** | 3.11+ | Python 3.11 with `pip` and `venv` |
-| **Java JDK** | JDK 17 | OpenJDK 17 or Android Studio bundled JetBrains Runtime (`jbr`) |
-| **Android Studio** | Ladybug (2024.2+) or Koala | With Android SDK Platform 35 & Command-line Tools |
-| **Database** | SQLite (built-in) or PostgreSQL 18+ | SQLite requires zero installation; PostgreSQL is recommended for GIS |
-| **Git** | 2.30+ | For version control and submitting pull requests |
+| **Backend Syntax** | `python -m compileall -q backend/` | Exit `0` |
+| **CI Backend Suite (`backend.yml`)** | 14 `unittest` modules (`backend.yml`) | **`145/145` passed (`OK`)** |
+| **Full Backend Suite** | 16 `unittest` modules against local PostgreSQL 18 + `.env` | **`162/162` passed** (`0` failures, `0` skipped) |
+| **Live API Domain Check** | `python test_api.py` against local Uvicorn | **`24/24` domain checks passed** |
+| **Android JVM Unit Tests** | `./gradlew testDebugUnitTest` (6 suites) | **`34/34` passed** (`0` failures, `0` skipped) |
+| **Android Lint** | `./gradlew lintDebug` | **`0` errors** (`216` warnings) |
 
 ---
 
-### 9.2 Backend Setup (Python FastAPI)
+## Releases & Build Artifacts
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/252514034sclas/GeoPulse.git
-   cd GeoPulse/backend
-   ```
-
-2. **Create and activate a virtual environment:**
-   - **Windows (PowerShell):**
-     ```powershell
-     python -m venv venv
-     .\venv\Scripts\Activate.ps1
-     ```
-   - **Windows (Command Prompt):**
-     ```cmd
-     python -m venv venv
-     venv\Scripts\activate.bat
-     ```
-   - **macOS / Linux (Bash/Zsh):**
-     ```bash
-     python3 -m venv venv
-     source venv/bin/activate
-     ```
-
-3. **Install dependencies:**
-   ```bash
-   pip install --upgrade pip
-   pip install -r requirements.txt
-   ```
-
-4. **Configure your environment variables:**
-   Copy the example template to create your local `.env`:
-   - **Windows:** `copy .env.example .env`
-   - **macOS / Linux:** `cp .env.example .env`
-
-   > [!TIP]
-   > For quick local development without installing PostgreSQL, leave `DATABASE_URL=sqlite:///./geopulse.db` in `.env`. The database will be created automatically on startup!
-
-5. **Start the FastAPI backend server:**
-   ```bash
-   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-
-6. **Verify the server is running:**
-   Open your browser or run:
-   ```bash
-   curl http://localhost:8000/health
-   ```
-   - Interactive OpenAPI Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
-   - Alternative ReDoc documentation: [http://localhost:8000/redoc](http://localhost:8000/redoc)
-
-7. **Run backend automated tests:**
-   ```bash
-   python -m unittest test_bhoonidhi_integration.py test_production_delivery_closure.py test_weather_accuracy_audit.py
-   ```
+- Tag `v1.0.0-rc1` exists in Git as an immutable baseline (`2083d56afe126cc6d5182013f7c388b1cd5599ac`).
+- **No public pre-built APK is currently published on [GitHub Releases](https://github.com/252514034sclas/GeoPulse/releases).** Automated APK distribution via [.github/workflows/release-publish.yml](.github/workflows/release-publish.yml) activates once maintainers publish a tagged release with repository signing secrets.
+- Contributors can build a local debug APK anytime with `./gradlew assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`).
 
 ---
 
-### 9.3 Android Application Setup (Kotlin & Compose)
+## Contributing
 
-1. **Open the project in Android Studio:**
-   - Launch Android Studio.
-   - Select **Open** and choose the root `GeoPulse/` folder.
-   - Wait for Gradle to finish syncing dependencies.
+Contributions are welcome worldwide across Android (Kotlin/Compose), Python/FastAPI, geospatial data/GIS, remote sensing, documentation, testing, localization, and agronomy validation.
 
-2. **Verify Java 17 configuration:**
-   - In Android Studio, open **Settings / Preferences** (`Ctrl + Alt + S` or `Cmd + ,`).
-   - Navigate to **Build, Execution, Deployment -> Build Tools -> Gradle**.
-   - Verify that **Gradle JDK** is set to **JDK 17** (or bundled `jbr-17`).
-
-3. **Run Android unit tests:**
-   - **Windows:** `.\gradlew.bat testDebugUnitTest`
-   - **macOS / Linux:** `./gradlew testDebugUnitTest`
-
-4. **Launch on an Emulator or Device:**
-   - Select your target device (e.g. `Pixel 10 Pro` AVD or physical phone).
-   - Click **Run** (`Shift + F10`).
-
-5. **Connecting Android to your local backend:**
-   - **On Android Emulator:** The emulator automatically reaches your host PC backend at `http://10.0.2.2:8000`.
-   - **On Physical Phone via USB:** Enable USB debugging and forward port 8000:
-     ```bash
-     adb reverse tcp:8000 tcp:8000
-     ```
-     The app can then connect to `http://127.0.0.1:8000`.
-   - **On Physical Phone via Wi-Fi:** Open the GeoPulse app -> go to Settings -> set Host IP to your computer's LAN IP address (e.g. `http://192.168.1.50:8000/`).
+- **English is all you need** to contribute to code, tests, docs, issues, and PRs. Tamil localization improvements are welcome, never required.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for environment setup, architecture ownership, branch naming, PR checklist, and our zero-secrets rules.
+- Explore the public priorities in [ROADMAP.md](ROADMAP.md), report issues using [Issue Templates](.github/ISSUE_TEMPLATE/config.yml), or check [SUPPORT.md](SUPPORT.md) if you need help getting started.
+- Please follow our [Code of Conduct](CODE_OF_CONDUCT.md) and review [SECURITY.md](SECURITY.md) before reporting vulnerabilities.
 
 ---
 
-## 10. Contributing to GeoPulse
+## Documentation Index
 
-We welcome contributions from developers, researchers, technical writers, and precision agriculture enthusiasts around the world!
-
-Whether you are fixing a bug, adding a new test, improving documentation, or proposing an agricultural feature, we encourage your help.
-
-- Read our **[Contributing Guide](CONTRIBUTING.md)** for coding standards, pull request workflows, and local testing instructions.
-- Check out issues tagged **`good first issue`** to get started with beginner-friendly tasks.
-- If you find a bug or documentation gap, please open an issue describing the problem and expected behavior.
+- **Setup:** [Android Setup](docs/setup/ANDROID_SETUP.md) · [Backend Setup](docs/setup/BACKEND_SETUP.md) · [Environment Variables](docs/setup/ENVIRONMENT_CONFIGURATION.md) · [Local Workflow](docs/setup/LOCAL_DEVELOPMENT.md)
+- **Engineering:** [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) · [Agronomic Prediction Engine](docs/architecture/AGRICULTURAL_PREDICTION_ENGINE.md) · [API Reference](docs/api/API_REFERENCE.md)
+- **Science & Validation:** [Satellite Methodology](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md) · [Bhoonidhi Guide](docs/satellite-data/BHOONIDHI_SETUP_GUIDE.md) · [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md)
+- **Community & Governance:** [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Support](SUPPORT.md) · [Citation](CITATION.cff)
 
 ---
 
-## 11. Comprehensive Documentation Directory
+## License Status
 
-- [Changelog & Version History](CHANGELOG.md) — Comprehensive log of notable changes, additions, fixes, and security updates.
-- [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) — Technical component breakdown and sequence diagrams.
-- [API Reference](docs/api/API_REFERENCE.md) — Documentation of all 61 endpoints, request/response schemas, and auth.
-- [ISRO Bhoonidhi Setup Guide](docs/satellite-data/BHOONIDHI_SETUP_GUIDE.md) — Official NRSC Bhoonidhi setup, STAC search, GeoTIFF processing, and EOS-04 SAR.
-- [Satellite Data Methodology](docs/satellite-data/SATELLITE_DATA_METHODOLOGY.md) — Remote sensing, NDVI/NDMI equations, and honest provenance disclosures.
-- [Testing & Validation](docs/testing/TESTING_AND_VALIDATION.md) — Automated testing documentation (189 total automated tests: 161 backend tests, 28 Android unit tests).
-- [December 2 Evaluation Guide](docs/evaluation/DECEMBER_2_EVALUATION_GUIDE.md) — Viva questions, pre-flight checklist, and demo walkthrough.
-- [Authoritative Project Status](project-context/CURRENT_PROJECT_STATUS.md) — Current releases, verified features, and known issues.
-- [Known Issues & Limitations](project-context/KNOWN_ISSUES.md) — Complete scientific, runtime, and notification limitation register.
-- [Android Setup Guide](docs/setup/ANDROID_SETUP.md) — In-depth Android development and debugging setup.
-- [Backend Setup Guide](docs/setup/BACKEND_SETUP.md) — Full PostgreSQL and FastAPI backend installation instructions.
-- [Environment Configuration Guide](docs/setup/ENVIRONMENT_CONFIGURATION.md) — Detailed explanation of all environment variables.
-- [Local Development Workflow](docs/setup/LOCAL_DEVELOPMENT.md) — Step-by-step local testing and multi-user evaluation guide.
-
----
-
-## 12. Release Baseline & Artifact Integrity
-
-All release baselines are strictly preserved and cryptographically verified:
-- **Frozen Release Tag:** `v1.0.0-rc1` dereferences to commit `2083d56afe126cc6d5182013f7c388b1cd5599ac`.
-- **Annotated Tag Object:** `2f54e627bf4de272bebd04ec730a6aa32cc2a4ae`.
-- **Historical Preserved Signed APK SHA-256:**
-  `49198BAC698DB4650AB06F45944F82E4165F2280C0EA480D9413C0F6A1440998` (`app-release-integrity-verified.apk`, 71,487,405 bytes).
-- **Production Release Build SHA-256:**
-  `0D7C21986BB2C8EBE4C7BD56E0303464AC9453966B38C2D0D1E07C48BB7E1850` (`app/build/outputs/apk/release/app-release.apk`, 71,523,732 bytes).
-- **Signing Certificate SHA-256:**
-  `464070a93c24bfd9bf67f4b6e9f777cf470aec4009ea3c710c3d8e8f849f8143` (`CN=GeoPulse Production Release, OU=Agricultural Engineering, O=GeoPulse Technologies, L=Chennai, ST=Tamil Nadu, C=IN`).
-
----
-
-## 13. Security & Privacy
-
-1. **Zero Secret Leakage:** No private keys, production certificates, or cloud passwords are committed in VCS.
-2. **Environment Variables:** Credentials are loaded via environment variables (`DATABASE_URL`, `SECRET_KEY`, `FIREBASE_CREDENTIALS_JSON`).
-3. **Password Security:** Hashes are protected using PBKDF2-HMAC-SHA256 with OWASP-standard 600,000 iterations.
-4. **Data Privacy:** Field geometries and farmer contact details are isolated by authenticated user ID foreign keys.
-5. **Firebase Cloud Messaging Status:** The backend operates in local `SIMULATION_MODE`. Dummy or placeholder configurations are **not** represented as production-ready. Live remote push delivery over the internet requires provisioning a genuine Google Cloud / Firebase service account key.
-
----
-
-## 14. License
-
-No license file is currently included. No reuse or redistribution license has been specified.
+No `LICENSE` file is currently present in this repository, so no open-source reuse or redistribution license has been granted yet. License selection (along with third-party data/map attribution notices such as Open-Meteo CC BY 4.0 and MapLibre/Esri imagery terms) is pending explicit authorization by the repository owner.

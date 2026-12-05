@@ -38,6 +38,16 @@ data class AuthResponseDto(
     val user: UserDto?
 )
 
+data class ForgotPasswordRequestDto(
+    val email: String
+)
+
+data class ForgotPasswordResponseDto(
+    val status: String,
+    @SerializedName("email_sent") val emailSent: Boolean,
+    val message: String
+)
+
 // -------------------------------------------------------------
 // Health
 // -------------------------------------------------------------
@@ -60,8 +70,51 @@ data class FieldDto(
     val status: String,
     val latitude: Double,
     val longitude: Double,
-    val boundary: String?
+    val boundary: String?,
+    @SerializedName("land_validation_status") val landValidationStatus: String? = "UNCERTAIN",
+    @SerializedName("land_validation_confidence") val landValidationConfidence: String? = null,
+    @SerializedName("land_validation_summary") val landValidationSummary: String? = null
 )
+
+data class LandValidationRequestDto(
+    @SerializedName("boundary_wkt") val boundaryWkt: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @SerializedName("area_acres") val areaAcres: Double? = null,
+    @SerializedName("field_id") val fieldId: Int? = null
+)
+
+data class LandValidationResponseDto(
+    val status: String,
+    @SerializedName("is_agricultural_valid") val isAgriculturalValid: Boolean,
+    @SerializedName("can_register") val canRegister: Boolean,
+    @SerializedName("confidence_level") val confidenceLevel: String = "LOW",
+    @SerializedName("suitability_score") val suitabilityScore: Double? = null,
+    @SerializedName("building_count") val buildingCount: Int = 0,
+    @SerializedName("minor_farm_structures_count") val minorFarmStructuresCount: Int = 0,
+    @SerializedName("building_coverage_pct") val buildingCoveragePct: Double = 0.0,
+    @SerializedName("built_up_pct") val builtUpPct: Double = 0.0,
+    @SerializedName("cropland_pct") val croplandPct: Double = 0.0,
+    @SerializedName("vegetation_pct") val vegetationPct: Double = 0.0,
+    @SerializedName("mean_ndvi") val meanNdvi: Double? = null,
+    val title: String,
+    @SerializedName("farmer_message") val farmerMessage: String,
+    @SerializedName("farmer_message_ta") val farmerMessageTa: String = "",
+    @SerializedName("recommended_action") val recommendedAction: String = "",
+    @SerializedName("recommended_action_ta") val recommendedActionTa: String = "",
+    val reasons: List<String> = emptyList(),
+    @SerializedName("data_sources_used") val dataSourcesUsed: List<String> = emptyList(),
+    @SerializedName("missing_or_unavailable_sources") val missingOrUnavailableSources: List<String> = emptyList(),
+    @SerializedName("image_acquisition_date") val imageAcquisitionDate: String? = null,
+    @SerializedName("building_footprint_source") val buildingFootprintSource: String? = null,
+    @SerializedName("retry_recommended") val retryRecommended: Boolean = false
+)
+
+sealed class FieldCreateOutcome {
+    data class Success(val field: FieldDto) : FieldCreateOutcome()
+    data class ValidationRejected(val validation: LandValidationResponseDto) : FieldCreateOutcome()
+    data class Error(val message: String) : FieldCreateOutcome()
+}
 
 // -------------------------------------------------------------
 // Weather & Spray Window
@@ -94,7 +147,12 @@ data class WeatherDto(
     @SerializedName("data_freshness_label") val dataFreshnessLabel: String? = null,
     @SerializedName("spray_advice_ta") val sprayAdviceTa: String? = null,
     @SerializedName("hourly_forecast") val hourlyForecast: List<HourlyForecastDto> = emptyList(),
-    @SerializedName("daily_forecast") val dailyForecast: List<DailyForecastDto> = emptyList()
+    @SerializedName("daily_forecast") val dailyForecast: List<DailyForecastDto> = emptyList(),
+    @SerializedName("information_type") val informationType: String? = null,
+    val confidence: String? = null,
+    @SerializedName("fallback_level") val fallbackLevel: Int? = null,
+    @SerializedName("farmer_message") val farmerMessage: String? = null,
+    val assumptions: List<String>? = null
 )
 
 data class HourlyForecastDto(
@@ -159,7 +217,12 @@ data class IrrigationDto(
     @SerializedName("recommended_depth_mm") val recommendedDepthMm: Double,
     @SerializedName("total_water_volume_litres") val totalWaterVolumeLitres: Long,
     @SerializedName("total_water_volume_m3") val totalWaterVolumeM3: Double,
-    val confidence: String
+    val confidence: String,
+    @SerializedName("information_type") val informationType: String? = null,
+    @SerializedName("fallback_level") val fallbackLevel: Int? = null,
+    @SerializedName("sources_used") val sourcesUsed: List<String>? = null,
+    val assumptions: List<String>? = null,
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null
 )
 
 // -------------------------------------------------------------
@@ -216,7 +279,14 @@ data class SoilMoistureDto(
     val status: String,
     @SerializedName("watering_advice") val wateringAdvice: String,
     @SerializedName("data_source") val dataSource: String? = null,
-    @SerializedName("recorded_at") val recordedAt: String? = null
+    @SerializedName("recorded_at") val recordedAt: String? = null,
+    @SerializedName("information_type") val informationType: String? = null,
+    val confidence: String? = null,
+    @SerializedName("confidence_score") val confidenceScore: Double? = null,
+    @SerializedName("fallback_level") val fallbackLevel: Int? = null,
+    @SerializedName("farmer_message") val farmerMessage: String? = null,
+    val assumptions: List<String>? = null,
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null
 )
 
 // -------------------------------------------------------------
@@ -251,6 +321,20 @@ data class MandiPriceDto(
 // -------------------------------------------------------------
 // Fertilizer Calculation Response
 // -------------------------------------------------------------
+data class FertilizerCalcRequestDto(
+    @SerializedName("crop_type") val cropType: String,
+    @SerializedName("area_acres") val areaAcres: Double,
+    @SerializedName("vigor_status") val vigorStatus: String = "Moderate",
+    @SerializedName("soil_dryness") val soilDryness: String = "Normal",
+    @SerializedName("soil_texture") val soilTexture: String = "loam"
+)
+
+data class FertilizerScheduleStepDto(
+    val stage: String,
+    val timing: String,
+    val recommendation: String
+)
+
 data class FertilizerCalcDto(
     @SerializedName("crop_type") val cropType: String,
     @SerializedName("area_acres") val areaAcres: Double,
@@ -260,7 +344,14 @@ data class FertilizerCalcDto(
     @SerializedName("urea_per_acre_kg") val ureaPerAcreKg: Double,
     @SerializedName("dap_per_acre_kg") val dapPerAcreKg: Double,
     @SerializedName("mop_per_acre_kg") val mopPerAcreKg: Double,
-    @SerializedName("safety_tips") val safetyTips: List<String>
+    @SerializedName("soil_texture") val soilTexture: String? = "Loam",
+    val schedule: List<FertilizerScheduleStepDto> = emptyList(),
+    @SerializedName("safety_tips") val safetyTips: List<String>,
+    @SerializedName("information_type") val informationType: String? = null,
+    val confidence: String? = null,
+    @SerializedName("fallback_level") val fallbackLevel: Int? = null,
+    @SerializedName("farmer_message") val farmerMessage: String? = null,
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null
 )
 
 // -------------------------------------------------------------
@@ -291,6 +382,7 @@ data class GeoJsonFeatureCollectionDto(
 data class GeoJsonFeatureDto(
     val type: String,
     val id: Int,
+    val geometry: com.google.gson.JsonElement? = null,
     val properties: GeoJsonFieldPropertiesDto
 )
 
@@ -444,6 +536,132 @@ data class ModulePredictionDto(
     @SerializedName("physical_limitations") val physicalLimitations: String,
     val metrics: Map<String, Any?>?,
     val bilingual: Map<String, Map<String, Any?>>?
+)
+
+data class CropFertilizerScheduleDto(
+    @SerializedName("total_n") val totalN: Double,
+    @SerializedName("total_p") val totalP: Double,
+    @SerializedName("total_k") val totalK: Double,
+    @SerializedName("split_schedule") val splitSchedule: String
+)
+
+data class CropIrrigationStageDto(
+    val stage: String,
+    val days: String,
+    @SerializedName("water_need") val waterNeed: String
+)
+
+data class CropPestIpmDto(
+    @SerializedName("pest_name") val pestName: String,
+    @SerializedName("local_name") val localName: String?,
+    @SerializedName("damage_symptoms") val damageSymptoms: String,
+    @SerializedName("ipm_management") val ipmManagement: String
+)
+
+data class CropAdvisoryDto(
+    val crop: String,
+    @SerializedName("botanical_name") val botanicalName: String,
+    @SerializedName("growth_stage_inquired") val growthStageInquired: String,
+    @SerializedName("recommended_varieties") val recommendedVarieties: List<String> = emptyList(),
+    @SerializedName("seed_rate_kg_ha") val seedRateKgHa: Double = 0.0,
+    @SerializedName("sowing_windows") val sowingWindows: Map<String, String> = emptyMap(),
+    @SerializedName("fertilizer_schedule") val fertilizerSchedule: CropFertilizerScheduleDto? = null,
+    @SerializedName("critical_watering_stages") val criticalWateringStages: List<CropIrrigationStageDto> = emptyList(),
+    @SerializedName("pest_and_disease_ipm") val pestAndDiseaseIpm: List<CropPestIpmDto> = emptyList(),
+    @SerializedName("government_helpline") val governmentHelpline: String,
+    @SerializedName("official_source") val officialSource: String
+)
+
+// -------------------------------------------------------------
+// Unified AI-First Intelligence & Farmer Observation DTOs
+// -------------------------------------------------------------
+data class FarmerObservationRequestDto(
+    @SerializedName("field_id") val fieldId: Int,
+    @SerializedName("observation_type") val observationType: String,
+    @SerializedName("observed_value") val observedValue: Double? = null,
+    @SerializedName("observed_text") val observedText: String? = null,
+    val unit: String? = null,
+    val payload: Map<String, Any>? = null,
+    @SerializedName("source_label") val sourceLabel: String? = null
+)
+
+data class FarmerObservationDto(
+    val id: Int,
+    @SerializedName("user_id") val userId: Int,
+    @SerializedName("field_id") val fieldId: Int,
+    @SerializedName("observation_type") val observationType: String,
+    @SerializedName("observed_value") val observedValue: Double? = null,
+    @SerializedName("observed_text") val observedText: String? = null,
+    val unit: String? = null,
+    @SerializedName("source_label") val sourceLabel: String,
+    @SerializedName("information_type") val informationType: String,
+    @SerializedName("recorded_at") val recordedAt: String
+)
+
+data class AgronomistAskRequestDto(
+    @SerializedName("field_id") val fieldId: Int? = null,
+    val question: String? = null,
+    @SerializedName("crop_type") val cropType: String? = null,
+    val language: String = "en"
+)
+
+data class AiRecommendationDto(
+    val domain: String,
+    val action: String,
+    val reason: String,
+    val timing: String,
+    @SerializedName("estimated_quantity") val estimatedQuantity: String? = null,
+    @SerializedName("expected_benefit") val expectedBenefit: String,
+    @SerializedName("risks_and_conditions") val risksAndConditions: String,
+    @SerializedName("confidence_level") val confidenceLevel: String,
+    @SerializedName("confidence_score") val confidenceScore: Double,
+    @SerializedName("information_type") val informationType: String,
+    @SerializedName("sources_used") val sourcesUsed: List<String> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList(),
+    @SerializedName("farmer_message") val farmerMessage: String,
+    val provisional: Boolean = false
+)
+
+data class AiAdvisoryDetailDto(
+    val question: String,
+    val answer: String,
+    @SerializedName("answer_en") val answerEn: String? = null,
+    @SerializedName("answer_ta") val answerTa: String? = null,
+    @SerializedName("information_type") val informationType: String,
+    @SerializedName("primary_recommendation") val primaryRecommendation: AiRecommendationDto? = null,
+    @SerializedName("confidence_level") val confidenceLevel: String,
+    @SerializedName("confidence_score") val confidenceScore: Double,
+    @SerializedName("sources_used") val sourcesUsed: List<String> = emptyList(),
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList()
+)
+
+data class UnifiedFieldAdvisoryDto(
+    val status: String,
+    @SerializedName("field_id") val fieldId: Int? = null,
+    @SerializedName("field_name") val fieldName: String? = null,
+    @SerializedName("crop_type") val cropType: String? = null,
+    @SerializedName("recent_observations_count") val recentObservationsCount: Int = 0,
+    @SerializedName("official_knowledge_source") val officialKnowledgeSource: String? = null,
+    @SerializedName("government_helpline") val governmentHelpline: String? = null,
+    @SerializedName("ai_advisory") val aiAdvisory: AiAdvisoryDetailDto? = null
+)
+
+data class MarketGuidanceDto(
+    val commodity: String,
+    @SerializedName("modal_price_per_quintal") val modalPricePerQuintal: Double,
+    @SerializedName("min_price") val minPrice: Double,
+    @SerializedName("max_price") val maxPrice: Double,
+    @SerializedName("trend_summary") val trendSummary: String,
+    @SerializedName("information_type") val informationType: String,
+    @SerializedName("confidence_level") val confidenceLevel: String,
+    @SerializedName("confidence_score") val confidenceScore: Double,
+    @SerializedName("fallback_level") val fallbackLevel: Int,
+    val source: String,
+    val timestamp: String? = null,
+    @SerializedName("farmer_message") val farmerMessage: String,
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList(),
+    val records: List<MandiPriceDto> = emptyList()
 )
 
 

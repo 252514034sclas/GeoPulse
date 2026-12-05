@@ -24,6 +24,7 @@ class UserModel(Base):
     devices = relationship("DeviceTokenModel", back_populates="user", cascade="all, delete-orphan")
     notification_preferences = relationship("NotificationPreferenceModel", back_populates="user", uselist=False, cascade="all, delete-orphan")
     notifications = relationship("NotificationEventModel", back_populates="user", cascade="all, delete-orphan")
+    observations = relationship("FarmerObservationModel", back_populates="user", cascade="all, delete-orphan")
 
 
 class FieldModel(Base):
@@ -44,11 +45,21 @@ class FieldModel(Base):
     # Spatial boundary stored as WKT (Well-Known Text) Polygon
     boundary = Column(Text, nullable=True)
 
+    # Land suitability validation & provenance fields
+    land_validation_status = Column(String(32), default="UNCERTAIN", index=True)
+    land_validation_confidence = Column(String(24), default="LOW")
+    land_validation_score = Column(Float, nullable=True)
+    land_validated_at = Column(DateTime, nullable=True)
+    land_validation_summary = Column(Text, nullable=True)
+    land_validation_sources_json = Column(Text, nullable=True)
+
     # Relationships
     owner = relationship("UserModel", back_populates="fields")
     satellite_records = relationship("SatelliteRecordModel", back_populates="field", cascade="all, delete-orphan")
     alerts = relationship("AlertModel", back_populates="field", cascade="all, delete-orphan")
     notifications = relationship("NotificationEventModel", back_populates="field")
+    observations = relationship("FarmerObservationModel", back_populates="field", cascade="all, delete-orphan")
+    validation_records = relationship("FieldValidationRecordModel", back_populates="field", cascade="all, delete-orphan")
 
 
 class SatelliteRecordModel(Base):
@@ -268,3 +279,66 @@ class NotificationDeliveryModel(Base):
     # Relationships
     event = relationship("NotificationEventModel", back_populates="deliveries")
     device = relationship("DeviceTokenModel", back_populates="deliveries")
+
+
+class FarmerObservationModel(Base):
+    """
+    Stores farmer-submitted field observations, soil-test lab readings,
+    and AI assumption corrections (USER_REPORTED / MEASURED).
+    """
+    __tablename__ = "farmer_observations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
+    observation_type = Column(String(48), nullable=False, index=True)
+    observed_value = Column(Float, nullable=True)
+    observed_text = Column(Text, nullable=True)
+    unit = Column(String(32), nullable=True)
+    payload_json = Column(Text, nullable=True)
+    source_label = Column(String(128), default="Farmer Field Observation")
+    information_type = Column(String(32), default="USER_REPORTED")
+    recorded_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("UserModel", back_populates="observations")
+    field = relationship("FieldModel", back_populates="observations")
+
+
+class FieldValidationRecordModel(Base):
+    """
+    Immutable audit log of geospatial agricultural land suitability validations
+    for candidate and registered parcel boundaries.
+    """
+    __tablename__ = "field_validations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=True, index=True)
+    boundary_wkt = Column(Text, nullable=True)
+    centroid_lat = Column(Float, nullable=False)
+    centroid_lon = Column(Float, nullable=False)
+    area_m2 = Column(Float, default=0.0)
+    status = Column(String(32), nullable=False, index=True)  # AGRICULTURAL, BUILT_UP, MIXED, UNCERTAIN, UNAVAILABLE
+    confidence = Column(String(24), default="LOW")
+    suitability_score = Column(Float, nullable=True)
+    building_count = Column(Integer, default=0)
+    minor_farm_structures_count = Column(Integer, default=0)
+    building_coverage_pct = Column(Float, default=0.0)
+    built_up_pct = Column(Float, default=0.0)
+    cropland_pct = Column(Float, default=0.0)
+    vegetation_pct = Column(Float, default=0.0)
+    water_pct = Column(Float, default=0.0)
+    mean_ndvi = Column(Float, nullable=True)
+    mean_ndbi = Column(Float, nullable=True)
+    cloud_cover_pct = Column(Float, nullable=True)
+    image_acquisition_date = Column(String(64), nullable=True)
+    footprint_source = Column(String(128), nullable=True)
+    footprint_source_date = Column(String(64), nullable=True)
+    sources_json = Column(Text, nullable=True)
+    missing_sources_json = Column(Text, nullable=True)
+    farmer_message = Column(Text, nullable=True)
+    farmer_message_ta = Column(Text, nullable=True)
+    validated_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    field = relationship("FieldModel", back_populates="validation_records")

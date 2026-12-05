@@ -1,0 +1,47 @@
+name: Feature or Agronomy Enhancement
+description: Propose a new feature, test improvement, GIS enhancement, or agronomic validation task
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome practical improvements across Android, FastAPI, GIS, remote sensing, localization, and smallholder agriculture!
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Android UI / UX & Accessibility
+        - GIS Mapping & GeoJSON
+        - Backend API & Testing
+        - Satellite & Raster Processing
+        - Agronomic & Weather Logic
+        - Localization & Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Farmer / Developer Value
+      description: Why does this improvement matter? If agronomic, explain how crop stage, soil, or weather affects reliability.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution & Acceptance Criteria
+      description: Describe the expected behavior, suggested files/endpoints, and how changes can be tested offline.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: data_honesty
+    attributes:
+      label: Data Honesty Alignment
+      options:
+        - label: This proposal distinguishes measured observations from model estimates and surfaces `UNAVAILABLE` cleanly when upstream inputs are missing.
+          required: false

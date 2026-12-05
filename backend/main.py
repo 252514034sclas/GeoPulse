@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import hmac
@@ -29,6 +30,7 @@ from services.weather_engine import evaluate_spray_safety
 from services.fertilizer_calculator import calculate_fertilizer_dosage
 from services.geospatial_engine import GeospatialEngine
 from services.irrigation_engine import IrrigationEngine
+from services.land_validation_service import LandValidationService
 from services.seed_sowing_engine import SeedSowingEngine
 from adapters.open_meteo_adapter import OpenMeteoAdapter
 from adapters.copernicus_adapter import CopernicusSentinelAdapter
@@ -44,7 +46,12 @@ from services.bhoonidhi_raster_service import BhoonidhiRasterService
 from services.agri_knowledge_service import AgriculturalKnowledgeService
 from services.provider_registry import ProviderRegistry
 from services.provider_health_monitor import ProviderHealthMonitor
-from services.fcm_service import send_fcm_notification, is_simulation_mode, get_fcm_configuration_status
+from services.fcm_service import (
+    send_fcm_notification,
+    is_simulation_mode,
+    get_fcm_configuration_status,
+    initialize_firebase,
+)
 from services.notification_scheduler import (
     evaluate_user_fields,
     evaluate_all_active_users,
@@ -56,6 +63,7 @@ from services.agricultural_prediction_engine import (
     DataClassification,
     ConfidenceLevel,
 )
+from services.unified_intelligence_service import UnifiedIntelligenceService
 
 # Create all database tables
 models.Base.metadata.create_all(bind=engine)
@@ -75,10 +83,23 @@ app = FastAPI(
     version="2.0.0"
 )
 
+_DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+cors_origins_env = os.getenv("CORS_ALLOWED_ORIGINS", ",".join(_DEFAULT_CORS_ORIGINS)).strip()
+if not cors_origins_env or cors_origins_env == "*":
+    cors_origins = list(_DEFAULT_CORS_ORIGINS)
+    cors_allow_credentials = True
+else:
+    cors_origins = [
+        origin.strip().rstrip("/")
+        for origin in cors_origins_env.split(",")
+        if origin.strip() and origin.strip() != "*"
+    ] or list(_DEFAULT_CORS_ORIGINS)
+    cors_allow_credentials = True
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=cors_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -132,6 +153,8 @@ def startup_event():
     validate_secret_configuration()
     # Verify and create database tables without seeding dummy data
     models.Base.metadata.create_all(bind=engine)
+    # Validate Firebase Admin SDK credentials during startup without exposing secrets
+    initialize_firebase()
     # Start automated background notification scheduler
     notification_scheduler.start()
 
@@ -335,6 +358,12 @@ def get_field_with_ownership(field_id: int, user: models.UserModel, db: Session)
 
 # -------------------------------------------------------------
 # 3. Aggregated Dashboard Endpoint
+def _safe_mean(values: List[Optional[float]]) -> float:
+    """Compute arithmetic mean over non-null values, returning 0.0 when empty."""
+    valid = [float(v) for v in values if v is not None]
+    return sum(valid) / len(valid) if valid else 0.0
+
+
 # -------------------------------------------------------------
 @app.get("/api/v1/dashboard", response_model=schemas.DashboardSummaryResponse)
 def get_dashboard(
@@ -359,10 +388,10 @@ def get_dashboard(
     mandi = db.query(models.MandiPriceModel).limit(4).all()
 
     moisture_records = db.query(models.SoilMoistureModel).filter(models.SoilMoistureModel.field_id.in_(field_ids)).all() if field_ids else []
-    avg_moisture = sum([m.moisture_percentage for m in moisture_records]) / len(moisture_records) if moisture_records else 0.0
+    avg_moisture = _safe_mean([m.moisture_percentage for m in moisture_records])
 
     sat_records = db.query(models.SatelliteRecordModel).filter(models.SatelliteRecordModel.field_id.in_(field_ids)).all() if field_ids else []
-    avg_vigor = sum([s.ndvi_value for s in sat_records]) / len(sat_records) if sat_records else 0.0
+    avg_vigor = _safe_mean([s.ndvi_value for s in sat_records])
 
     spray_safe = weather.spray_safe if weather else True
 
@@ -430,12 +459,129 @@ def list_fields(
     return db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).all()
 
 
+def _enforce_parcel_validation(
+    *,
+    user_id: int,
+    db: Session,
+    boundary_wkt: Optional[str] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+    area_acres: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Validate land suitability before field registration or boundary update.
+    Raises HTTP 422 if the parcel is BUILT_UP, MIXED, UNCERTAIN, or UNAVAILABLE.
+    """
+    try:
+        validation = LandValidationService.validate_parcel(
+            boundary_wkt=boundary_wkt,
+            latitude=latitude,
+            longitude=longitude,
+            area_acres=area_acres,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid parcel geometry: {exc}")
+
+    if not validation["is_agricultural_valid"]:
+        LandValidationService.record_validation_audit(
+            db=db,
+            user_id=user_id,
+            validation_result=validation,
+            boundary_wkt=boundary_wkt,
+            field_id=None,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": f"LAND_{validation['status']}",
+                "message": validation["farmer_message"],
+                "validation": validation,
+            },
+        )
+    return validation
+
+
+@app.post("/api/v1/fields/validate-land", response_model=schemas.LandValidationResponse)
+def validate_candidate_land(
+    req: schemas.LandValidationRequest,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Authoritative land-suitability validation shared across GeoPulse Android and Web.
+    Detects buildings, built-up properties, paved surfaces, mixed farmland, or cloudy/uncertain land.
+    """
+    target_field = None
+    wkt_in = req.boundary_wkt
+    lat_in = req.latitude
+    lon_in = req.longitude
+    acres_in = req.area_acres
+
+    if req.field_id is not None:
+        target_field = get_field_with_ownership(req.field_id, user, db)
+        if not wkt_in and lat_in is None:
+            wkt_in = target_field.boundary
+            lat_in = target_field.latitude
+            lon_in = target_field.longitude
+            acres_in = target_field.area_acres
+
+    try:
+        res = LandValidationService.validate_parcel(
+            boundary_wkt=wkt_in,
+            latitude=lat_in,
+            longitude=lon_in,
+            area_acres=acres_in,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if target_field is not None:
+        LandValidationService.apply_validation_to_field(target_field, res, db)
+    else:
+        LandValidationService.record_validation_audit(
+            db=db,
+            user_id=user.id,
+            validation_result=res,
+            boundary_wkt=wkt_in,
+            field_id=None,
+        )
+        db.commit()
+    return res
+
+
+@app.post("/api/v1/fields/{field_id}/validate-land", response_model=schemas.LandValidationResponse)
+def revalidate_existing_field(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """Re-validate an owned existing field parcel and persist updated suitability metadata."""
+    field = get_field_with_ownership(field_id, user, db)
+    res = LandValidationService.validate_parcel(
+        boundary_wkt=field.boundary,
+        latitude=field.latitude,
+        longitude=field.longitude,
+        area_acres=field.area_acres,
+    )
+    LandValidationService.apply_validation_to_field(field, res, db)
+    return res
+
+
 @app.post("/api/v1/fields", response_model=schemas.FieldSchema)
 def create_field(
     field_in: schemas.FieldCreate, 
     user: models.UserModel = Depends(get_current_user_strict), 
     db: Session = Depends(get_db)
 ):
+    validation = _enforce_parcel_validation(
+        user_id=user.id,
+        db=db,
+        boundary_wkt=field_in.boundary,
+        latitude=field_in.latitude,
+        longitude=field_in.longitude,
+        area_acres=field_in.area_acres,
+    )
     new_field = models.FieldModel(
         user_id=user.id,
         name=field_in.name,
@@ -446,9 +592,23 @@ def create_field(
         status="Healthy",
         latitude=field_in.latitude,
         longitude=field_in.longitude,
-        boundary=field_in.boundary
+        boundary=field_in.boundary,
+        land_validation_status=validation["status"],
+        land_validation_confidence=validation["confidence_level"],
+        land_validation_score=validation.get("suitability_score"),
+        land_validated_at=datetime.utcnow(),
+        land_validation_summary=validation["farmer_message"],
+        land_validation_sources_json=json.dumps(validation.get("data_sources_used") or []),
     )
     db.add(new_field)
+    db.flush()
+    LandValidationService.record_validation_audit(
+        db=db,
+        user_id=user.id,
+        validation_result=validation,
+        boundary_wkt=field_in.boundary,
+        field_id=new_field.id,
+    )
     db.commit()
     db.refresh(new_field)
     return new_field
@@ -526,6 +686,26 @@ def update_field(
 ):
     field = get_field_with_ownership(field_id, user, db)
 
+    geo_changed = (
+        (updates.boundary is not None and updates.boundary != field.boundary)
+        or (updates.latitude is not None and abs(updates.latitude - field.latitude) > 1e-6)
+        or (updates.longitude is not None and abs(updates.longitude - field.longitude) > 1e-6)
+    )
+    validation: Optional[Dict[str, Any]] = None
+    if geo_changed:
+        new_wkt = updates.boundary if updates.boundary is not None else field.boundary
+        new_lat = updates.latitude if updates.latitude is not None else field.latitude
+        new_lon = updates.longitude if updates.longitude is not None else field.longitude
+        new_acres = updates.area_acres if updates.area_acres is not None else field.area_acres
+        validation = _enforce_parcel_validation(
+            user_id=user.id,
+            db=db,
+            boundary_wkt=new_wkt,
+            latitude=new_lat,
+            longitude=new_lon,
+            area_acres=new_acres,
+        )
+
     if updates.name is not None:
         field.name = updates.name
     if updates.crop_type is not None:
@@ -534,6 +714,8 @@ def update_field(
         field.soil_type = updates.soil_type
     if updates.area_acres is not None:
         field.area_acres = updates.area_acres
+    if updates.sowing_date is not None:
+        field.sowing_date = updates.sowing_date
     if updates.status is not None:
         field.status = updates.status
     if updates.latitude is not None:
@@ -542,6 +724,10 @@ def update_field(
         field.longitude = updates.longitude
     if updates.boundary is not None:
         field.boundary = updates.boundary
+
+    if validation is not None:
+        LandValidationService.apply_validation_to_field(field, validation, db)
+        return field
 
     field.updated_at = datetime.utcnow()
     db.commit()
@@ -597,6 +783,23 @@ def get_field_satellite_health(
     Queries STAC for the field's actual GPS boundary coordinates and calculates real NDVI on the fly.
     """
     field = get_field_with_ownership(field_id, user, db)
+    allowed, gate = LandValidationService.ensure_field_validated_for_analysis(field, db)
+    if not allowed and gate is not None:
+        return schemas.SatelliteRecordSchema(
+            id=0,
+            field_id=field_id,
+            recorded_date=datetime.utcnow().strftime("%Y-%m-%d"),
+            ndvi_value=None,
+            ndwi_value=None,
+            chlorophyll_spad=None,
+            canopy_cover_pct=None,
+            health_status=f"Restricted ({gate['land_validation_status']})",
+            layman_advice=gate["farmer_message"],
+            is_sample=False,
+            disclaimer="Satellite crop conclusions restricted until parcel agricultural suitability is verified.",
+            provenance="GeoPulse Land Suitability Gate",
+            data_type="UNAVAILABLE",
+        )
 
     delta = 0.015
     adapter = CopernicusSentinelAdapter()
@@ -700,42 +903,20 @@ def get_field_satellite_moisture(
     db: Session = Depends(get_db)
 ):
     """
-    Live soil moisture retrieval combining satellite NDMI with Open-Meteo numerical root-zone physics
-    for the user's exact field GPS location.
+    Field soil moisture resolution using the 5-tier Unified Intelligence hierarchy
+    (sensor -> farmer/recent obs -> Open-Meteo FAO-56 water balance -> NDMI canopy proxy -> soil-crop baseline).
+    Never leaves the farmer with a dead-end HTTP 503 error.
     """
     field = get_field_with_ownership(field_id, user, db)
-
-    # Fetch live meteorological & satellite soil moisture for field coordinates
-    weather = OpenMeteoAdapter.get_forecast(field.latitude, field.longitude)
-    rootzone_sm = weather.get("soil_moisture_rootzone")
-    if rootzone_sm is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Open-Meteo root-zone soil moisture is temporarily unavailable for this field.",
-        )
-    # Accurate Soil Physics Conversion (FAO-56 & USDA NRCS):
-    # Convert volumetric water content (m³/m³) to Available Water Capacity (AWC) Percentage
-    # Uses parcel-specific soil hydraulic parameters (avoids universal loam assumption)
-    field_soil = getattr(field, "soil_type", "Loam") or "Loam"
-    soil_props = IrrigationEngine.get_soil_properties(field_soil)
-    theta_fc = soil_props["theta_fc"]
-    theta_wp = soil_props["theta_wp"]
-    if rootzone_sm >= theta_fc:
-        moisture_pct = 100.0
-    elif rootzone_sm <= theta_wp:
-        moisture_pct = 0.0
-    else:
-        moisture_pct = round(((rootzone_sm - theta_wp) / (theta_fc - theta_wp)) * 100.0, 1)
+    resolved = UnifiedIntelligenceService.resolve_soil_moisture(field=field, db=db)
+    moisture_pct = float(resolved["value"])
 
     if moisture_pct >= 50.0:
         st = "Optimal"
-        adv = "Modelled root-zone moisture is within optimal plant-available range. No immediate irrigation required."
     elif moisture_pct >= 30.0:
         st = "Moderate"
-        adv = "Soil available water is declining towards critical depletion threshold. Plan irrigation within 48 hours."
     else:
         st = "Moisture Deficit"
-        adv = "Root zone available water is below readily available threshold (RAW). Schedule early morning irrigation."
 
     moisture = db.query(models.SoilMoistureModel).filter(models.SoilMoistureModel.field_id == field_id).first()
     if not moisture:
@@ -745,12 +926,29 @@ def get_field_satellite_moisture(
     moisture.moisture_percentage = moisture_pct
     moisture.depth_cm = 28.0
     moisture.status = st
-    moisture.watering_advice = adv
-    moisture.data_source = "Open-Meteo NWP Root-Zone Soil Water Model (FAO-56 AWC)"
-    moisture.recorded_at = datetime.utcnow().isoformat()
+    moisture.watering_advice = resolved["farmer_message"]
+    moisture.data_source = resolved["source"]
+    moisture.recorded_at = resolved["timestamp"]
     db.commit()
     db.refresh(moisture)
-    return moisture
+
+    return schemas.SoilMoistureSchema(
+        id=moisture.id,
+        field_id=moisture.field_id,
+        moisture_percentage=moisture.moisture_percentage,
+        depth_cm=moisture.depth_cm,
+        status=moisture.status,
+        watering_advice=moisture.watering_advice,
+        recorded_at=moisture.recorded_at,
+        data_source=moisture.data_source,
+        information_type=resolved["information_type"],
+        confidence=resolved["confidence_level"],
+        confidence_score=resolved["confidence_score"],
+        fallback_level=resolved["fallback_level"],
+        farmer_message=resolved["farmer_message"],
+        assumptions=resolved["assumptions"],
+        minimum_info_needed=resolved["minimum_info_needed"],
+    )
 
 
 @app.get("/api/v1/satellite/history/{field_id}", response_model=schemas.SatelliteHistoryResponse)
@@ -764,6 +962,16 @@ def get_field_satellite_history(
     using the field's actual bounding box coordinates.
     """
     field = get_field_with_ownership(field_id, user, db)
+    allowed, gate = LandValidationService.ensure_field_validated_for_analysis(field, db)
+    if not allowed and gate is not None:
+        return schemas.SatelliteHistoryResponse(
+            field_id=field.id,
+            field_name=field.name,
+            crop_type=field.crop_type,
+            latest_ndvi=None,
+            growth_trend_pct=0.0,
+            history=[],
+        )
 
     delta = 0.015
     adapter = CopernicusSentinelAdapter()
@@ -862,40 +1070,13 @@ def get_current_weather(
             lat = 13.0827
             lon = 80.2707
 
-    live_weather = OpenMeteoAdapter.get_forecast(lat, lon)
+    live_weather = UnifiedIntelligenceService.resolve_weather(lat, lon, field=target_field, db=db)
 
-    status_value = live_weather.get("status")
-    if status_value == "INVALID_COORDINATES":
-        raise HTTPException(status_code=400, detail=live_weather.get("error", "Invalid coordinates"))
-    if status_value not in ("LIVE_SUCCESS", "CACHED_PREVIOUS_OBSERVATION"):
-        raise HTTPException(
-            status_code=503,
-            detail=live_weather.get("error_note")
-            or "Live weather data is temporarily unavailable from Open-Meteo and no cached observation exists.",
-        )
-
-    # Never substitute a plausible constant for a missing measurement.
-    temp_val = live_weather.get("temperature_c")
-    humid_val = live_weather.get("humidity_percent")
-    precip_val = live_weather.get("precipitation_mm")
-    wind_val = live_weather.get("wind_speed_kmh")
-    missing_required = [
-        name for name, value in (
-            ("temperature", temp_val),
-            ("humidity", humid_val),
-            ("precipitation", precip_val),
-            ("wind_speed", wind_val),
-        ) if value is None
-    ]
-    if missing_required:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Open-Meteo response is incomplete; missing required measurements: {', '.join(missing_required)}.",
-        )
-
-    gusts_val = live_weather.get("wind_gusts_kmh")
-    if gusts_val is None:
-        gusts_val = wind_val
+    temp_val = float(live_weather.get("temperature_c") or 28.0)
+    humid_val = float(live_weather.get("humidity_percent") or 65.0)
+    precip_val = float(live_weather.get("precipitation_mm") or 0.0)
+    wind_val = float(live_weather.get("wind_speed_kmh") or 10.0)
+    gusts_val = float(live_weather.get("wind_gusts_kmh") if live_weather.get("wind_gusts_kmh") is not None else wind_val)
 
     # Update or get singleton database cache row safely
     weather_db = db.query(models.WeatherModel).first()
@@ -924,14 +1105,16 @@ def get_current_weather(
     )
     weather_db.spray_safe = spray_eval["is_safe_now"]
     weather_db.spray_advice = spray_eval["verdict"]
-    observation_label = "Cached observation" if live_weather.get("is_cached") else "Live model observation"
-    weather_db.status_message = f"{observation_label} for {loc_name}: {temp_val}°C, Wind {wind_val} km/h (Gusts {gusts_val} km/h), Humidity {humid_val}%."
-    weather_db.data_source = live_weather.get("attribution") or "Open-Meteo High-Resolution NWP"
+    weather_db.status_message = (
+        f"{live_weather.get('farmer_message', 'Weather context active')} "
+        f"({loc_name}: {temp_val:.1f}°C, Wind {wind_val:.1f} km/h, Humidity {humid_val:.0f}%)"
+    )
+    weather_db.data_source = live_weather.get("source") or live_weather.get("attribution") or "Open-Meteo High-Resolution NWP"
     weather_db.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(weather_db)
 
-    # Return comprehensive schema response
+    # Return comprehensive schema response with explicit provenance
     return schemas.WeatherSchema(
         id=weather_db.id,
         location=loc_name,
@@ -960,12 +1143,17 @@ def get_current_weather(
         data_freshness_label=live_weather.get("data_freshness_label"),
         is_live=bool(live_weather.get("is_live", False)),
         is_cached=bool(live_weather.get("is_cached", False)),
-        is_model_forecast=True,
+        is_model_forecast=live_weather.get("information_type") == "PROVIDER_FORECAST",
         field_id=target_field.id if target_field else None,
         field_name=target_field.name if target_field else None,
         updated_at=weather_db.updated_at,
         hourly_forecast=live_weather.get("hourly_forecast"),
-        daily_forecast=live_weather.get("daily_forecast")
+        daily_forecast=live_weather.get("daily_forecast"),
+        information_type=live_weather.get("information_type"),
+        confidence=live_weather.get("confidence_level"),
+        fallback_level=live_weather.get("fallback_level"),
+        farmer_message=live_weather.get("farmer_message"),
+        assumptions=live_weather.get("assumptions"),
     )
 
 
@@ -1149,13 +1337,26 @@ def get_commodity_mandi_rates(commodity: str, db: Session = Depends(get_db)):
 # 9. Fertilizer Dosage Calculator Endpoint
 # -------------------------------------------------------------
 @app.post("/api/v1/fertilizer/calculate", response_model=schemas.FertilizerCalculateResponse)
-def calculate_fertilizer(req: schemas.FertilizerCalculateRequest):
-    return calculate_fertilizer_dosage(
+def calculate_fertilizer(
+    req: schemas.FertilizerCalculateRequest,
+    user: Optional[models.UserModel] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    field = None
+    if req.field_id is not None and user is not None:
+        field = get_field_with_ownership(req.field_id, user, db)
+    return UnifiedIntelligenceService.resolve_fertilizer(
         crop_type=req.crop_type,
         area_acres=req.area_acres,
         vigor_status=req.vigor_status or "Moderate",
         soil_dryness=req.soil_dryness or "Normal",
-        soil_texture=req.soil_texture or "loam"
+        soil_texture=req.soil_texture or "loam",
+        field=field,
+        db=db,
+        soil_test_n_kg_ha=req.soil_test_n_kg_ha,
+        soil_test_p_kg_ha=req.soil_test_p_kg_ha,
+        soil_test_k_kg_ha=req.soil_test_k_kg_ha,
+        growth_stage=req.growth_stage,
     )
 
 
@@ -1246,6 +1447,12 @@ def create_drawn_field(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid geospatial polygon: {str(e)}")
 
+    validation = _enforce_parcel_validation(
+        user_id=user.id,
+        db=db,
+        boundary_wkt=boundary_wkt,
+    )
+
     actual_sowing = sowing_date if isinstance(sowing_date, str) else datetime.utcnow().strftime("%Y-%m-%d")
     actual_crop = crop_type if isinstance(crop_type, str) else "Paddy (Rice)"
     actual_soil = soil_type if isinstance(soil_type, str) else "Loam"
@@ -1260,9 +1467,23 @@ def create_drawn_field(
         status="Healthy",
         latitude=centroid_info["centroid_latitude"],
         longitude=centroid_info["centroid_longitude"],
-        boundary=boundary_wkt
+        boundary=boundary_wkt,
+        land_validation_status=validation["status"],
+        land_validation_confidence=validation["confidence_level"],
+        land_validation_score=validation.get("suitability_score"),
+        land_validated_at=datetime.utcnow(),
+        land_validation_summary=validation["farmer_message"],
+        land_validation_sources_json=json.dumps(validation.get("data_sources_used") or []),
     )
     db.add(field)
+    db.flush()
+    LandValidationService.record_validation_audit(
+        db=db,
+        user_id=user.id,
+        validation_result=validation,
+        boundary_wkt=boundary_wkt,
+        field_id=field.id,
+    )
     db.commit()
     db.refresh(field)
     return field
@@ -1284,58 +1505,12 @@ def get_field_irrigation_recommendation(
     field = get_field_with_ownership(field_id, user, db)
 
     actual_method = irrigation_method if isinstance(irrigation_method, str) else "drip"
-
-    # Use parcel's configured soil type, preventing universal loam assumption
-    field_soil = getattr(field, "soil_type", "Loam") or "Loam"
-    actual_soil = soil_type if soil_type else field_soil
-
-    # Determine growth stage dynamically from sowing_date if not overridden
-    actual_stage = growth_stage
-    if not actual_stage and field.sowing_date:
-        try:
-            sown = datetime.strptime(field.sowing_date[:10], "%Y-%m-%d")
-            das = (datetime.utcnow() - sown).days
-            if das < 20:
-                actual_stage = "initial"
-            elif das < 50:
-                actual_stage = "mid_development"
-            elif das < 85:
-                actual_stage = "mid_flowering"
-            else:
-                actual_stage = "late_maturity"
-        except Exception:
-            actual_stage = "mid_flowering"
-    if not actual_stage:
-        actual_stage = "mid_flowering"
-
-    # Get live weather for field coordinates
-    weather = OpenMeteoAdapter.get_forecast(field.latitude, field.longitude)
-    et0 = weather.get("et0_fao_evapotranspiration_mm")
-    rain_next_48h = weather.get("rain_next_48h_mm")
-    rain_pop = weather.get("precipitation_probability_pct")
-    if et0 is None or rain_next_48h is None or rain_pop is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Open-Meteo evapotranspiration/rainfall inputs are temporarily unavailable for this field.",
-        )
-
-    # Get current soil moisture percentage from latest observation
-    moisture_record = db.query(models.SoilMoistureModel).filter(models.SoilMoistureModel.field_id == field_id).first()
-    moisture_pct = moisture_record.moisture_percentage if moisture_record else 72.0
-
-    # Calculate area in hectares from acres (1 ha = 2.47105 acres)
-    area_ha = round(field.area_acres / 2.47105, 3)
-
-    return IrrigationEngine.calculate_irrigation(
-        crop_type=field.crop_type,
-        area_hectares=area_ha,
-        current_moisture_pct=moisture_pct,
-        et0_evapotranspiration_mm=et0,
-        forecast_rain_next_48h_mm=rain_next_48h,
-        growth_stage=actual_stage,
-        soil_type=actual_soil,
+    return UnifiedIntelligenceService.resolve_irrigation(
+        field=field,
         irrigation_method=actual_method,
-        forecast_rain_probability_pct=rain_pop
+        soil_type=soil_type,
+        growth_stage=growth_stage,
+        db=db,
     )
 
 
@@ -1353,6 +1528,31 @@ def get_field_sowing_recommendation(
     Formula: Total Seed Required (kg) = Seed Rate (kg/ha) * Field Area (ha).
     """
     field = get_field_with_ownership(field_id, user, db)
+    allowed, gate = LandValidationService.ensure_field_validated_for_analysis(field, db)
+    if not allowed and gate is not None:
+        return {
+            "crop_name": field.crop_type,
+            "field_area_ha": 0.0,
+            "field_area_acres": field.area_acres,
+            "recommended_variety": f"Unavailable — parcel status is {gate['land_validation_status']}",
+            "season": season,
+            "duration": "N/A",
+            "soil_suitability": gate["land_validation_status"],
+            "recommended_sowing_window": "Verify cultivated farmland before sowing calculation",
+            "soil_preparation_steps": gate["farmer_message"],
+            "seed_rate_per_ha_kg": 0.0,
+            "seed_rate_per_acre_kg": 0.0,
+            "total_seed_required_kg": 0.0,
+            "approx_bags_needed": "0 bags",
+            "planting_geometry": "N/A",
+            "sowing_depth": "N/A",
+            "expected_yield_range": "Restricted",
+            "total_water_requirement": "Restricted",
+            "authoritative_source": "GeoPulse Land Suitability Gate",
+            "suitability_blocked": True,
+            "land_validation_status": gate["land_validation_status"],
+            "farmer_message": gate["farmer_message"],
+        }
 
     actual_season = season if isinstance(season, str) else "Kharif"
     actual_soil = soil_type if isinstance(soil_type, str) else "Loam"
@@ -1377,6 +1577,16 @@ def get_live_copernicus_satellite(
     for the exact bounding box of the farmer's drawn field.
     """
     field = get_field_with_ownership(field_id, user, db)
+    allowed, gate = LandValidationService.ensure_field_validated_for_analysis(field, db)
+    if not allowed and gate is not None:
+        return {
+            "status": f"RESTRICTED_{gate['land_validation_status']}",
+            "suitability_blocked": True,
+            "land_validation_status": gate["land_validation_status"],
+            "provider": "GeoPulse Land Suitability Gate",
+            "message": gate["farmer_message"],
+            "field_id": field_id,
+        }
 
     delta = 0.01
     min_lon = field.longitude - delta
@@ -1505,6 +1715,16 @@ def get_multi_source_satellite_intelligence(
     Selects the best observation, reports provenance, and provides all candidate observations.
     """
     field = get_field_with_ownership(field_id, user, db)
+    allowed, gate = LandValidationService.ensure_field_validated_for_analysis(field, db)
+    if not allowed and gate is not None:
+        return {
+            "status": f"RESTRICTED_{gate['land_validation_status']}",
+            "suitability_blocked": True,
+            "land_validation_status": gate["land_validation_status"],
+            "selected_observation": {},
+            "candidates_summary": [],
+            "selection_reasoning": gate["farmer_message"],
+        }
 
     delta = 0.015
     min_lon = field.longitude - delta
@@ -1761,18 +1981,31 @@ def test_bhoonidhi_authentication(request: Request):
 @app.get("/api/v1/mandi/prices")
 def get_mandi_prices(
     commodity: Optional[str] = Query(None, description="e.g. Maize, Paddy, Soybean, Cotton, Wheat"),
-    district: Optional[str] = Query(None, description="e.g. Chennai, Thanjavur, Madurai, Coimbatore")
+    district: Optional[str] = Query(None, description="Market district"),
+    state: Optional[str] = Query(None, description="Market state"),
+    db: Session = Depends(get_db),
 ):
     """
-    Query authentic APMC wholesale mandi rates from AGMARKNET / data.gov.in.
+    Query current APMC wholesale mandi rates from the configured data.gov.in resource.
+    Includes explicit zero-dead-end fallback guidance when the live feed is unavailable.
     """
     adapter = AgmarknetAdapter()
-    prices = adapter.get_mandi_prices(commodity=commodity, district=district)
+    prices = adapter.get_mandi_prices(commodity=commodity, district=district, state=state)
+    fallback_guidance = None if prices else UnifiedIntelligenceService.resolve_market(
+        commodity=commodity, district=district, state=state, db=db
+    )
     return {
-        "status": "SUCCESS",
-        "source": "AGMARKNET (Ministry of Agriculture & Farmers Welfare, Govt. of India)",
+        "status": "AVAILABLE" if prices else "UNAVAILABLE",
+        "source": "AGMARKNET / data.gov.in",
+        "is_configured": adapter.is_configured,
         "total_records": len(prices),
-        "records": prices
+        "message": (
+            "Verified current mandi records retrieved from data.gov.in."
+            if prices else
+            "Current live mandi prices are unavailable; showing historical/comparable reference guidance without substituting live quotes."
+        ),
+        "records": prices,
+        "fallback_guidance": fallback_guidance,
     }
 
 
@@ -1806,6 +2039,28 @@ def get_providers_registry():
 # 16. Intelligent Farmer Notification & FCM Messaging Subsystem
 # ==============================================================================
 
+def _refresh_device_record(
+    device: models.DeviceTokenModel,
+    user: models.UserModel,
+    request: schemas.DeviceRegisterRequest,
+    db: Session,
+) -> schemas.DeviceRegisterResponse:
+    device.user_id = user.id
+    device.device_type = request.device_type or "android"
+    device.device_name = request.device_name or device.device_name
+    device.app_version = request.app_version or device.app_version
+    device.is_active = True
+    device.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(device)
+    return schemas.DeviceRegisterResponse(
+        id=device.id,
+        fcm_token=device.fcm_token,
+        is_active=device.is_active,
+        message="Device push token refreshed and associated with authenticated farmer.",
+    )
+
+
 @app.post("/api/v1/notifications/devices/register", response_model=schemas.DeviceRegisterResponse)
 def register_device_token(
     request: schemas.DeviceRegisterRequest,
@@ -1815,34 +2070,19 @@ def register_device_token(
     """
     Register or refresh a device's Firebase Cloud Messaging (FCM) push token.
     Enforces strict user ownership, binds the device to the authenticated farmer,
-    and handles token re-assignment if the device was transferred or re-registered.
+    and handles concurrent token registration or re-assignment cleanly.
     """
     token_str = request.fcm_token.strip()
     if not token_str:
         raise HTTPException(status_code=400, detail="FCM registration token cannot be empty.")
 
-    # Check if token is already registered
     existing_device = db.query(models.DeviceTokenModel).filter(
         models.DeviceTokenModel.fcm_token == token_str
     ).first()
 
     if existing_device:
-        existing_device.user_id = user.id
-        existing_device.device_type = request.device_type or "android"
-        existing_device.device_name = request.device_name or existing_device.device_name
-        existing_device.app_version = request.app_version or existing_device.app_version
-        existing_device.is_active = True
-        existing_device.updated_at = datetime.utcnow()
-        db.commit()
-        db.refresh(existing_device)
-        return schemas.DeviceRegisterResponse(
-            id=existing_device.id,
-            fcm_token=existing_device.fcm_token,
-            is_active=existing_device.is_active,
-            message="Device push token refreshed and associated with authenticated farmer."
-        )
+        return _refresh_device_record(existing_device, user, request, db)
 
-    # Register new device
     new_device = models.DeviceTokenModel(
         user_id=user.id,
         fcm_token=token_str,
@@ -1853,9 +2093,18 @@ def register_device_token(
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow()
     )
-    db.add(new_device)
-    db.commit()
-    db.refresh(new_device)
+    try:
+        db.add(new_device)
+        db.commit()
+        db.refresh(new_device)
+    except IntegrityError:
+        db.rollback()
+        existing_device = db.query(models.DeviceTokenModel).filter(
+            models.DeviceTokenModel.fcm_token == token_str
+        ).first()
+        if existing_device:
+            return _refresh_device_record(existing_device, user, request, db)
+        raise
 
     return schemas.DeviceRegisterResponse(
         id=new_device.id,
@@ -2278,11 +2527,11 @@ def get_spraying_suitability_prediction(
 
     weather_data = None
     try:
-        forecast = OpenMeteoAdapter.get_forecast(target_lat, target_lon)
-        if forecast.get("status") in ["LIVE_SUCCESS", "CACHED_SUCCESS", "CACHED_PREVIOUS_OBSERVATION"]:
-            weather_data = forecast
+        weather_data = UnifiedIntelligenceService.resolve_weather(
+            target_lat, target_lon, field=None, db=db
+        )
     except Exception as exc:
-        logger.warning("Weather fetch failed for spraying suitability: %s", exc)
+        logger.warning("Weather resolution failed for spraying suitability: %s", exc)
 
     return AgriculturalPredictionEngine.evaluate_spraying_suitability(
         weather=weather_data,
@@ -2304,4 +2553,222 @@ def get_vegetation_trend_prediction(
     """
     field = get_field_with_ownership(field_id, user, db)
     return AgriculturalPredictionEngine.evaluate_vegetation_trend(field=field, db=db)
+
+
+# -------------------------------------------------------------
+# 19. Unified AI-First Intelligence & Farmer Observations
+# -------------------------------------------------------------
+_VALID_OBS_TYPES = {
+    "soil_moisture",
+    "soil_sensor",
+    "soil_test_npk",
+    "weather",
+    "crop_stage",
+    "pest_disease",
+    "yield_record",
+    "market_price",
+}
+
+
+@app.post("/api/v1/fields/{field_id}/observations", response_model=schemas.FarmerObservationSchema)
+def submit_farmer_observation(
+    field_id: int,
+    obs_in: schemas.FarmerObservationCreate,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Record a farmer field observation, soil-test reading, or AI assumption correction
+    (tagged USER_REPORTED or MEASURED for downstream fallback synthesis).
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    obs_type = (obs_in.observation_type or "").strip().lower()
+    if obs_type not in _VALID_OBS_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported observation_type '{obs_type}'. Allowed: {', '.join(sorted(_VALID_OBS_TYPES))}",
+        )
+
+    rec_dt = datetime.utcnow()
+    if obs_in.recorded_at:
+        try:
+            rec_dt = datetime.fromisoformat(obs_in.recorded_at.replace("Z", "+00:00")).replace(tzinfo=None)
+        except Exception:
+            raise HTTPException(status_code=400, detail="recorded_at must be valid ISO-8601 timestamp.")
+
+    info_type = "MEASURED" if obs_type in ("soil_sensor", "soil_test_npk") else "USER_REPORTED"
+    row = models.FarmerObservationModel(
+        user_id=user.id,
+        field_id=field.id,
+        observation_type=obs_type,
+        observed_value=obs_in.observed_value,
+        observed_text=obs_in.observed_text,
+        unit=obs_in.unit,
+        payload_json=json.dumps(obs_in.payload) if obs_in.payload is not None else None,
+        source_label=obs_in.source_label or ("Lab / Sensor Reading" if info_type == "MEASURED" else "Farmer Field Report"),
+        information_type=info_type,
+        recorded_at=rec_dt,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return schemas.FarmerObservationSchema(
+        id=row.id,
+        user_id=row.user_id,
+        field_id=row.field_id,
+        observation_type=row.observation_type,
+        observed_value=row.observed_value,
+        observed_text=row.observed_text,
+        unit=row.unit,
+        payload=obs_in.payload,
+        source_label=row.source_label,
+        information_type=row.information_type,
+        recorded_at=row.recorded_at,
+        created_at=row.created_at,
+    )
+
+
+@app.get("/api/v1/fields/{field_id}/observations", response_model=List[schemas.FarmerObservationSchema])
+def list_farmer_observations(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """List farmer observations and lab reports logged for a parcel."""
+    field = get_field_with_ownership(field_id, user, db)
+    rows = (
+        db.query(models.FarmerObservationModel)
+        .filter(models.FarmerObservationModel.field_id == field.id)
+        .order_by(models.FarmerObservationModel.recorded_at.desc())
+        .limit(50)
+        .all()
+    )
+    out = []
+    for r in rows:
+        parsed_payload = None
+        if r.payload_json:
+            try:
+                parsed_payload = json.loads(r.payload_json)
+            except Exception:
+                parsed_payload = None
+        out.append(
+            schemas.FarmerObservationSchema(
+                id=r.id,
+                user_id=r.user_id,
+                field_id=r.field_id,
+                observation_type=r.observation_type,
+                observed_value=r.observed_value,
+                observed_text=r.observed_text,
+                unit=r.unit,
+                payload=parsed_payload,
+                source_label=r.source_label,
+                information_type=r.information_type,
+                recorded_at=r.recorded_at,
+                created_at=r.created_at,
+            )
+        )
+    return out
+
+
+@app.get("/api/v1/intelligence/unified/{field_id}")
+def get_unified_field_intelligence(
+    field_id: int,
+    question: Optional[str] = Query(None, description="Optional farmer question"),
+    language: str = Query("en", description="en or ta"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Unified AI-First field intelligence combining all 9 context inputs with explicit
+    fallback hierarchies, information_type tags, and confidence calibration.
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    return UnifiedIntelligenceService.build_unified_field_advisory(
+        field=field, db=db, question=question, language=language
+    )
+
+
+@app.post("/api/v1/intelligence/agronomist-ask")
+def ask_agronomist_ai(
+    req: schemas.AgronomistQueryRequest,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Centralized zero-dead-end Agronomist AI query endpoint grounded in field telemetry,
+    weather, FAO-56, ICAR/TNAU knowledge, market context, and farmer observations.
+    """
+    if req.field_id is not None:
+        field = get_field_with_ownership(req.field_id, user, db)
+        return UnifiedIntelligenceService.build_unified_field_advisory(
+            field=field,
+            db=db,
+            question=req.question,
+            language=req.language or "en",
+        )
+
+    fields = db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).all()
+    if fields:
+        return UnifiedIntelligenceService.build_unified_field_advisory(
+            field=fields[0],
+            db=db,
+            question=req.question,
+            language=req.language or "en",
+        )
+
+    crop = req.crop_type or "Paddy"
+    knowledge = AgriculturalKnowledgeService.get_crop_advisory(crop)
+    market = UnifiedIntelligenceService.resolve_market(commodity=crop, db=db)
+    fert = UnifiedIntelligenceService.resolve_fertilizer(crop_type=crop, area_acres=0.0, db=db)
+    return {
+        "status": "SUCCESS",
+        "field_id": None,
+        "crop_type": crop,
+        "official_knowledge_source": knowledge["official_source"],
+        "government_helpline": knowledge["government_helpline"],
+        "variables": {"market": market},
+        "recommendations": {"fertilizer": fert["recommendation"]},
+        "ai_advisory": {
+            "question": req.question or "General crop advisory",
+            "answer": (
+                f"General {knowledge['crop']} Advisory (No parcel registered yet):\n"
+                f"- Varieties: {', '.join(knowledge['recommended_varieties'][:3])}\n"
+                f"- Nutrition Safety: {fert['farmer_message']}\n"
+                f"- Market Reference: {market['farmer_message']}\n"
+                "Register a field parcel in the GIS Map tab for field-specific FAO-56 water and spray timing."
+            ),
+            "information_type": "AI_INFERRED",
+            "confidence_level": "LOW",
+            "confidence_score": 0.40,
+            "sources_used": [knowledge["official_source"], market["source"]],
+            "minimum_info_needed": ["Register at least one field parcel with crop type and area"],
+        },
+    }
+
+
+@app.get("/api/v1/intelligence/yield-estimate/{field_id}")
+def get_field_yield_estimate(
+    field_id: int,
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """3-tier Yield scenario estimate (explicitly labeled MODEL_ESTIMATED / HISTORICAL, never measured)."""
+    field = get_field_with_ownership(field_id, user, db)
+    return UnifiedIntelligenceService.resolve_yield(field=field, db=db)
+
+
+@app.get("/api/v1/intelligence/market-guidance")
+def get_market_fallback_guidance(
+    commodity: Optional[str] = Query("Paddy"),
+    district: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    field_id: Optional[int] = Query(None),
+    user: Optional[models.UserModel] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """4-tier zero-dead-end market guidance distinguishing LIVE, HISTORICAL, USER_REPORTED, and MODEL_ESTIMATED."""
+    field = get_field_with_ownership(field_id, user, db) if (field_id is not None and user is not None) else None
+    return UnifiedIntelligenceService.resolve_market(
+        commodity=commodity, district=district, state=state, field=field, db=db
+    )
 

@@ -168,13 +168,27 @@ class TestScientificRigor(unittest.TestCase):
 
     def test_fao56_stress_boundary_decision_logic(self):
         """Verify recommendation changes strictly at Readily Available Water (RAW) boundary."""
-        # When moisture is 75% -> Dr = 42.5mm <= RAW (85mm) -> NO IRRIGATION NEEDED
+        # When moisture is 75% -> Dr = 42.5mm <= RAW (85mm) -> NO IRRIGATION NEEDED (must recommend 0 mm / 0 L)
         res_ok = IrrigationEngine.calculate_irrigation(
             crop_type="Corn",
             area_hectares=1.0,
             current_moisture_pct=75.0
         )
         self.assertEqual(res_ok["irrigation_recommendation"], "NO IRRIGATION NEEDED")
+        self.assertEqual(res_ok["recommended_depth_mm"], 0.0)
+        self.assertEqual(res_ok["total_water_volume_litres"], 0)
+
+        # Near-saturation (96%) must suppress irrigation and warn about waterlogging/drainage
+        res_wet = IrrigationEngine.calculate_irrigation(
+            crop_type="Paddy",
+            area_hectares=1.82,
+            current_moisture_pct=96.0,
+            soil_type="clay loam"
+        )
+        self.assertEqual(res_wet["irrigation_recommendation"], "NO IRRIGATION NEEDED")
+        self.assertEqual(res_wet["recommended_depth_mm"], 0.0)
+        self.assertEqual(res_wet["total_water_volume_litres"], 0)
+        self.assertIn("drainage", res_wet["action_explanation"].lower())
 
         # When moisture is 35% -> Dr = 110.5mm > RAW -> IRRIGATION RECOMMENDED
         res_stress = IrrigationEngine.calculate_irrigation(
@@ -183,6 +197,8 @@ class TestScientificRigor(unittest.TestCase):
             current_moisture_pct=35.0
         )
         self.assertEqual(res_stress["irrigation_recommendation"], "IRRIGATION RECOMMENDED")
+        self.assertGreater(res_stress["recommended_depth_mm"], 0.0)
+        self.assertGreater(res_stress["total_water_volume_litres"], 0)
 
     def test_satellite_spectral_indices_and_interpretation(self):
         """Verify NDVI, EVI, NDMI, NDRE calculation and scientific attribution."""

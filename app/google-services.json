@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "1049285029481",
-    "project_id": "geopulse-app-2026",
-    "storage_bucket": "geopulse-app-2026.appspot.com"
+    "project_number": "778573362646",
+    "project_id": "com-geopulse-app-1b5ef",
+    "storage_bucket": "com-geopulse-app-1b5ef.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1049285029481:android:e8a3b592c01f49e0a12b34",
+        "mobilesdk_app_id": "1:778573362646:android:d968b9b48bd27e048f2077",
         "android_client_info": {
           "package_name": "com.geopulse.app"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyB3geopulseDummyKey2026SecureLocalDevOnly"
+          "current_key": "AIzaSyDfX52ne9RqJJdaBnYUroaEzBrggINf8jU"
         }
       ],
       "services": {

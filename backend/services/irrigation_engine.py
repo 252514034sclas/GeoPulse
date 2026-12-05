@@ -199,7 +199,20 @@ class IrrigationEngine:
         # 11. Agronomic Decision Logic based on FAO-56 Water Stress Boundary
         is_stress_imminent = depletion_mm > raw_mm
 
-        if forecast_rain_next_48h_mm >= 12.0 and forecast_rain_probability_pct >= 55.0 and clamped_moisture >= 25.0:
+        if clamped_moisture >= 95.0:
+            recommendation = "NO IRRIGATION NEEDED"
+            recommendation_ta = "பாசனம் தேவையில்லை"
+            action_verdict = (
+                f"Soil moisture ({clamped_moisture}%) is near saturation/waterlogged (Depletion: {depletion_mm} mm <= "
+                f"RAW threshold: {raw_mm} mm). Stop irrigation and inspect field drainage channels."
+            )
+            action_verdict_ta = (
+                f"மண் ஈரப்பதம் ({clamped_moisture}%) மிக அதிகமாக/நீர் தேக்க நிலையில் உள்ளது (பற்றாக்குறை: {depletion_mm} மிமீ <= "
+                f"வரம்பு: {raw_mm} மிமீ). பாசனத்தை நிறுத்தி வடிகால் வசதியைச் சரிபார்க்கவும்."
+            )
+            recommended_timing = "Inspect drainage now; re-check moisture after 3 to 4 dry days."
+            recommended_timing_ta = "வடிகாலைச் சரிபார்க்கவும்; 3 முதல் 4 உலர் நாட்களுக்குப் பிறகு மீண்டும் சரிபார்க்கவும்."
+        elif forecast_rain_next_48h_mm >= 12.0 and forecast_rain_probability_pct >= 55.0 and clamped_moisture >= 25.0:
             recommendation = "WAIT FOR RAIN"
             recommendation_ta = "மழைக்கு காத்திருக்கவும்"
             action_verdict = (
@@ -268,6 +281,28 @@ class IrrigationEngine:
             recommended_timing = "Early morning (06:00 AM - 09:00 AM) or evening (05:00 PM - 07:00 PM) to minimize evaporation."
             recommended_timing_ta = "ஆவியாதலைக் குறைக்க அதிகாலை (காலை 06:00 - 09:00) அல்லது மாலையில் (மாலை 05:00 - 07:00) பாசனம் செய்யவும்."
 
+        # Never recommend applying water when verdict is NO IRRIGATION NEEDED or WAIT FOR RAIN
+        if recommendation != "IRRIGATION RECOMMENDED":
+            applied_depth_mm = 0.0
+            applied_volume_litres = 0
+            applied_volume_m3 = 0.0
+            applied_split = {
+                "required": False,
+                "cycles_count": 0,
+                "depth_per_cycle_mm": 0.0,
+                "interval_hours": 0,
+            }
+        else:
+            applied_depth_mm = gross_irrigation_mm
+            applied_volume_litres = gross_volume_litres
+            applied_volume_m3 = gross_volume_m3
+            applied_split = {
+                "required": split_application_required,
+                "cycles_count": split_cycles,
+                "depth_per_cycle_mm": depth_per_cycle_mm,
+                "interval_hours": cycle_interval_hours,
+            }
+
         return {
             "field_area_ha": area_hectares,
             "field_area_acres": round(area_hectares * 2.47105, 2),
@@ -309,21 +344,16 @@ class IrrigationEngine:
             },
             "net_irrigation_depth_mm": net_irrigation_mm,
             "gross_irrigation_depth_mm": gross_irrigation_mm,
-            "recommended_depth_mm": gross_irrigation_mm,
+            "recommended_depth_mm": applied_depth_mm,
             "net_water_volume_litres": net_volume_litres,
             "gross_water_volume_litres": gross_volume_litres,
-            "total_water_volume_litres": gross_volume_litres,
+            "total_water_volume_litres": applied_volume_litres,
             "net_water_volume_m3": net_volume_m3,
             "gross_water_volume_m3": gross_volume_m3,
-            "total_water_volume_m3": gross_volume_m3,
+            "total_water_volume_m3": applied_volume_m3,
             "system_efficiency_pct": int(efficiency * 100),
             "hydraulic_limit_mm": max_single_cycle_mm,
-            "split_application": {
-                "required": split_application_required,
-                "cycles_count": split_cycles,
-                "depth_per_cycle_mm": depth_per_cycle_mm,
-                "interval_hours": cycle_interval_hours
-            },
+            "split_application": applied_split,
             "irrigation_recommendation": recommendation,
             "irrigation_recommendation_ta": recommendation_ta,
             "action_explanation": action_verdict,

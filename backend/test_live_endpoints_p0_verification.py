@@ -61,13 +61,13 @@ def run_live_tests():
     fields = r.json()
     field_id = fields[0]["id"] if fields else None
     if not field_id:
-        # Create a test field
+        # Create a test field (rural Cauvery delta farmland)
         new_field = {
             "name": "Thanjavur Delta Paddy",
             "crop_type": "Paddy",
             "area_acres": 4.5,
-            "latitude": 10.7870,
-            "longitude": 79.1378,
+            "latitude": 10.8155,
+            "longitude": 79.1645,
             "soil_type": "Clay Loam"
         }
         rf = client.post("/api/v1/fields", json=new_field, headers=headers)

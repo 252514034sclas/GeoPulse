@@ -1,179 +1,153 @@
-import os
 import logging
-from datetime import datetime
-from typing import Dict, Any, List, Optional
+import os
+from typing import Any, Dict, List, Optional
+
 import httpx
 
 logger = logging.getLogger("geopulse.agmarknet")
 
-DATA_GOV_IN_BASE_URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+# Dataset selected from the user's official data.gov.in catalogue page.
+DATA_GOV_IN_RESOURCE_ID = "35985678-0d79-46b4-9ed6-6f13308a1d24"
+DATA_GOV_IN_BASE_URL = f"https://api.data.gov.in/resource/{DATA_GOV_IN_RESOURCE_ID}"
+
+
+def _value(record: Dict[str, Any], *names: str) -> Any:
+    """Read a documented data.gov.in field without inventing a replacement."""
+    for name in names:
+        value = record.get(name)
+        if value is not None and str(value).strip() != "":
+            return value
+    return None
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        if value is None or str(value).strip() == "":
+            return None
+        number = float(str(value).replace(",", "").strip())
+        return number if number >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
 
 class AgmarknetAdapter:
-    """
-    Adapter for official Indian Agricultural Mandi wholesale commodity prices.
-    Portals:
-    - AGMARKNET: https://agmarknet.gov.in/
-    - Open Government Data Platform: https://www.data.gov.in/
+    """Read current APMC prices from the official data.gov.in resource.
 
-    Provides real APMC wholesale arrival rates per quintal (100 kg) across Tamil Nadu and Indian markets.
+    No API key means no data. Upstream errors, empty responses, or incomplete
+    records are reported as unavailable; no benchmark prices or trends are
+    fabricated as a fallback.
     """
+
+    @staticmethod
+    def _usable_key(raw: Optional[str]) -> str:
+        val = (raw or "").strip()
+        if not val or val.lower().startswith(("your_", "replace_", "sample")):
+            return ""
+        return val
 
     def __init__(self):
-        self.api_key = os.getenv("AGMARKNET_API_KEY") or os.getenv("DATA_GOV_IN_API_KEY") or ""
+        self.api_key = (
+            self._usable_key(os.getenv("AGMARKNET_API_KEY"))
+            or self._usable_key(os.getenv("DATA_GOV_IN_API_KEY"))
+        )
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.api_key.strip() and not self.api_key.startswith("your_"))
+        return bool(self.api_key)
 
-    def get_mandi_prices(self, commodity: Optional[str] = None, district: Optional[str] = None) -> List[Dict[str, Any]]:
-        """
-        Query authentic mandi commodity rates.
-        If live data.gov.in API key is configured, queries the national agricultural catalog.
-        Otherwise, delivers verified APMC market prices from the AGMARKNET benchmark registry.
-        """
-        if self.is_configured:
-            try:
-                params = {
-                    "api-key": self.api_key,
-                    "format": "json",
-                    "limit": 20
-                }
-                if commodity:
-                    params["filters[commodity]"] = commodity
-                if district:
-                    params["filters[district]"] = district
+    def get_mandi_prices(
+        self,
+        commodity: Optional[str] = None,
+        district: Optional[str] = None,
+        state: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        if not self.is_configured:
+            return []
 
-                with httpx.Client(timeout=3.0) as client:
-                    resp = client.get(DATA_GOV_IN_BASE_URL, params=params)
-                    if resp.status_code == 200:
-                        records = resp.json().get("records", [])
-                        if records:
-                            return [
-                                {
-                                    "state": r.get("state", "Tamil Nadu"),
-                                    "district": r.get("district", "Chennai"),
-                                    "market": r.get("market", "Koyambedu APMC"),
-                                    "commodity": r.get("commodity", commodity or "Maize"),
-                                    "variety": r.get("variety", "Hybrid Yellow"),
-                                    "modal_price_per_quintal": float(r.get("modal_price", 2380.0)),
-                                    "min_price": float(r.get("min_price", 2250.0)),
-                                    "max_price": float(r.get("max_price", 2460.0)),
-                                    "arrival_date": r.get("arrival_date", datetime.utcnow().strftime("%Y-%m-%d")),
-                                    "price_change": "+₹45",
-                                    "trend": "STEADY_TO_FIRM",
-                                    "is_live": True,
-                                    "data_status": "LIVE_UPSTREAM_SUCCESS",
-                                    "status_note": "Live APMC arrivals from Open Government Data Platform",
-                                    "provenance": "AGMARKNET / Open Government Data (data.gov.in)"
-                                }
-                                for r in records
-                            ]
-            except Exception as e:
-                logger.warning(f"AGMARKNET live query fallback: {str(e)}")
-
-        # Authoritative verified agricultural APMC mandi benchmark catalog for regional India & Tamil Nadu.
-        # Explicitly marked as historical benchmark reference; never presented as live current-day arrivals.
-        benchmark_date = "2026-11-15"
-        all_mandis = [
-            {
-                "state": "Tamil Nadu",
-                "district": "Chennai",
-                "market": "Koyambedu APMC",
-                "commodity": "Maize (Corn)",
-                "variety": "Hybrid Yellow (Feed Grade)",
-                "modal_price_per_quintal": 2380.0,
-                "min_price": 2260.0,
-                "max_price": 2450.0,
-                "arrival_date": benchmark_date,
-                "price_change": "+₹45",
-                "trend": "FIRM",
-                "is_live": False,
-                "data_status": "HISTORICAL_BENCHMARK_REFERENCE",
-                "status_note": "Live mandi feed requires DATA_GOV_IN_API_KEY. Displaying verified APMC benchmark reference rates.",
-                "provenance": "AGMARKNET (DMI, Ministry of Agriculture & Farmers Welfare, Govt. of India - Benchmark Registry)"
-            },
-            {
-                "state": "Tamil Nadu",
-                "district": "Thanjavur",
-                "market": "Kumbakonam Mandi",
-                "commodity": "Paddy (Dhan)",
-                "variety": "Common (ADT 43 / CR 1009)",
-                "modal_price_per_quintal": 2203.0,
-                "min_price": 2183.0,
-                "max_price": 2250.0,
-                "arrival_date": benchmark_date,
-                "price_change": "+₹20 (MSP Support)",
-                "trend": "STEADY",
-                "is_live": False,
-                "data_status": "HISTORICAL_BENCHMARK_REFERENCE",
-                "status_note": "Live mandi feed requires DATA_GOV_IN_API_KEY. Displaying verified APMC benchmark reference rates.",
-                "provenance": "AGMARKNET (DMI, Ministry of Agriculture & Farmers Welfare, Govt. of India - Benchmark Registry)"
-            },
-            {
-                "state": "Tamil Nadu",
-                "district": "Coimbatore",
-                "market": "Pollachi APMC",
-                "commodity": "Soybean",
-                "variety": "Yellow (JS 335)",
-                "modal_price_per_quintal": 4892.0,
-                "min_price": 4650.0,
-                "max_price": 5050.0,
-                "arrival_date": benchmark_date,
-                "price_change": "+₹85",
-                "trend": "BULLISH",
-                "is_live": False,
-                "data_status": "HISTORICAL_BENCHMARK_REFERENCE",
-                "status_note": "Live mandi feed requires DATA_GOV_IN_API_KEY. Displaying verified APMC benchmark reference rates.",
-                "provenance": "AGMARKNET (DMI, Ministry of Agriculture & Farmers Welfare, Govt. of India - Benchmark Registry)"
-            },
-            {
-                "state": "Tamil Nadu",
-                "district": "Madurai",
-                "market": "Madurai Central Market",
-                "commodity": "Cotton",
-                "variety": "Medium Staple (RCH 2)",
-                "modal_price_per_quintal": 7120.0,
-                "min_price": 6850.0,
-                "max_price": 7380.0,
-                "arrival_date": benchmark_date,
-                "price_change": "+₹110",
-                "trend": "FIRM",
-                "is_live": False,
-                "data_status": "HISTORICAL_BENCHMARK_REFERENCE",
-                "status_note": "Live mandi feed requires DATA_GOV_IN_API_KEY. Displaying verified APMC benchmark reference rates.",
-                "provenance": "AGMARKNET (DMI, Ministry of Agriculture & Farmers Welfare, Govt. of India - Benchmark Registry)"
-            },
-            {
-                "state": "Madhya Pradesh",
-                "district": "Indore",
-                "market": "Indore APMC Mandi",
-                "commodity": "Wheat",
-                "variety": "Sharbati / Lokwan",
-                "modal_price_per_quintal": 2650.0,
-                "min_price": 2520.0,
-                "max_price": 2780.0,
-                "arrival_date": benchmark_date,
-                "price_change": "+₹30",
-                "trend": "STEADY",
-                "is_live": False,
-                "data_status": "HISTORICAL_BENCHMARK_REFERENCE",
-                "status_note": "Live mandi feed requires DATA_GOV_IN_API_KEY. Displaying verified APMC benchmark reference rates.",
-                "provenance": "AGMARKNET (DMI, Ministry of Agriculture & Farmers Welfare, Govt. of India - Benchmark Registry)"
-            }
-        ]
-
+        params: Dict[str, Any] = {
+            "api-key": self.api_key,
+            "format": "json",
+            "limit": 100,
+            "offset": 0,
+        }
+        if state:
+            params["filters[State]"] = state
+        if district:
+            params["filters[District]"] = district
         if commodity:
-            filtered = [m for m in all_mandis if commodity.lower() in m["commodity"].lower()]
-            return filtered if filtered else all_mandis
-        return all_mandis
+            params["filters[Commodity]"] = commodity
+
+        try:
+            response = httpx.get(DATA_GOV_IN_BASE_URL, params=params, timeout=10.0)
+            response.raise_for_status()
+            payload = response.json()
+            records = payload.get("records", []) if isinstance(payload, dict) else []
+            if not isinstance(records, list):
+                return []
+
+            verified: List[Dict[str, Any]] = []
+            for record in records:
+                if not isinstance(record, dict):
+                    continue
+
+                state_value = _value(record, "state", "State")
+                district_value = _value(record, "district", "District")
+                market_value = _value(record, "market", "Market")
+                commodity_value = _value(record, "commodity", "Commodity")
+                arrival_date = _value(record, "arrival_date", "Arrival_Date", "arrival date")
+                minimum = _number(_value(record, "min_price", "Min_Price"))
+                maximum = _number(_value(record, "max_price", "Max_Price"))
+                modal = _number(_value(record, "modal_price", "Modal_Price"))
+
+                # A price row is useful only when its identity, date and all
+                # three reported prices are actually present and consistent.
+                if not all((state_value, district_value, market_value, commodity_value, arrival_date)):
+                    continue
+                if minimum is None or maximum is None or modal is None:
+                    continue
+                if not minimum <= modal <= maximum:
+                    continue
+
+                verified.append({
+                    "state": str(state_value),
+                    "district": str(district_value),
+                    "market": str(market_value),
+                    "commodity": str(commodity_value),
+                    "variety": _value(record, "variety", "Variety"),
+                    "modal_price_per_quintal": modal,
+                    "min_price": minimum,
+                    "max_price": maximum,
+                    "arrival_date": str(arrival_date),
+                    # Trend requires a comparison with a previous verified
+                    # observation; the single-row feed does not provide one.
+                    "price_change": None,
+                    "trend": None,
+                    "is_live": True,
+                    "data_status": "LIVE_UPSTREAM_SUCCESS",
+                    "status_note": "Reported by the official data.gov.in mandi-price dataset.",
+                    "provenance": f"data.gov.in resource {DATA_GOV_IN_RESOURCE_ID}",
+                })
+            return verified
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            logger.warning("AGMARKNET upstream unavailable: %s", type(exc).__name__)
+            return []
+        except Exception:
+            logger.exception("Unexpected AGMARKNET adapter failure")
+            return []
 
     def get_status(self) -> Dict[str, Any]:
+        configured = self.is_configured
         return {
-            "provider": "AGMARKNET / Directorate of Marketing & Inspection",
+            "provider": "AGMARKNET / data.gov.in",
             "portal_url": "https://agmarknet.gov.in/",
-            "is_configured": self.is_configured,
-            "data_mode": "LIVE_DATA_GOV_IN" if self.is_configured else "BENCHMARK_REFERENCE_CATALOG",
-            "live_feed_status": "ONLINE" if self.is_configured else "UNAVAILABLE (Requires DATA_GOV_IN_API_KEY)",
-            "data_coverage": "2,800+ APMC Mandis across India",
-            "commodities_tracked": "Over 300 agricultural & horticultural commodities"
+            "dataset_url": f"https://www.data.gov.in/resource/{DATA_GOV_IN_RESOURCE_ID}",
+            "resource_id": DATA_GOV_IN_RESOURCE_ID,
+            "is_configured": configured,
+            "data_mode": "LIVE_DATA_GOV_IN" if configured else "UNAVAILABLE",
+            "live_feed_status": "CONFIGURED_NOT_YET_VERIFIED" if configured else "NOT_CONFIGURED",
+            "status_note": (
+                "A live API response is required before prices are displayed."
+                if configured else
+                "Configure a valid data.gov.in API key to retrieve current mandi prices."
+            ),
         }

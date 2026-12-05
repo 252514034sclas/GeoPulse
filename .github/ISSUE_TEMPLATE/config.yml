@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setup & Developer Support Guide
+    url: https://github.com/252514034sclas/GeoPulse/blob/main/SUPPORT.md
+    about: Check troubleshooting tips before opening a setup question issue.
+  - name: Security Vulnerability Disclosure Policy
+    url: https://github.com/252514034sclas/GeoPulse/blob/main/SECURITY.md
+    about: Do not report security vulnerabilities or leaked credentials in public issues.

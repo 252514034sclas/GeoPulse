@@ -27,9 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.geopulse.app.network.GeoPulseRepository
 import com.geopulse.app.ui.theme.*
 import com.geopulse.app.util.GeoLanguageManager
 import com.geopulse.app.util.GeoStrings
+import kotlinx.coroutines.launch
 
 class ForgotPasswordActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,8 +39,11 @@ class ForgotPasswordActivity : ComponentActivity() {
         GeoLanguageManager.init(this)
         setContent {
             GeoPulseTheme {
+                val repo = remember { GeoPulseRepository() }
+                val scope = rememberCoroutineScope()
                 var email by remember { mutableStateOf("") }
-                var submitted by remember { mutableStateOf(false) }
+                var isSubmitting by remember { mutableStateOf(false) }
+                var serverResponse by remember { mutableStateOf<com.geopulse.app.network.ForgotPasswordResponseDto?>(null) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
 
                 val isDark = ThemePreferences.isDarkTheme
@@ -193,25 +198,49 @@ class ForgotPasswordActivity : ComponentActivity() {
                                 Spacer(modifier = Modifier.height(20.dp))
                                 Button(
                                     onClick = {
-                                        if (email.isBlank() || !email.contains("@")) {
+                                        val cleanEmail = email.trim()
+                                        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
                                             errorMessage = GeoStrings.invalidEmailError
-                                        } else {
-                                            submitted = true
+                                        } else if (!isSubmitting) {
+                                            errorMessage = null
+                                            isSubmitting = true
+                                            scope.launch {
+                                                val result = repo.requestPasswordReset(cleanEmail)
+                                                isSubmitting = false
+                                                if (result != null) {
+                                                    serverResponse = result
+                                                } else {
+                                                    errorMessage = GeoLanguageManager.t(
+                                                        "Unable to reach the GeoPulse server. Please check your connection and retry.",
+                                                        "GeoPulse சர்வரைத் தொடர்பு கொள்ள முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்."
+                                                    )
+                                                }
+                                            }
                                         }
                                     },
+                                    enabled = !isSubmitting,
                                     modifier = Modifier.fillMaxWidth().height(52.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                 ) {
-                                    Text(
-                                        text = GeoLanguageManager.t("Send Recovery Link", "மீட்டெடுப்பு இணைப்பை அனுப்புக"),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
+                                    if (isSubmitting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = GeoLanguageManager.t("Send Recovery Link", "மீட்டெடுப்பு இணைப்பை அனுப்புக"),
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
                                 }
 
-                                AnimatedVisibility(visible = submitted) {
+                                AnimatedVisibility(visible = serverResponse != null) {
+                                    val resp = serverResponse
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -221,13 +250,15 @@ class ForgotPasswordActivity : ComponentActivity() {
                                             .padding(14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                        Icon(
+                                            imageVector = if (resp?.emailSent == true) Icons.Default.CheckCircle else Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = GeoLanguageManager.t(
-                                                "Automated email recovery is currently not configured on this server. Please contact your system administrator or farm manager to reset your credentials.",
-                                                "தானியங்கி மின்னஞ்சல் கடவுச்சொல் மீட்பு இந்த சர்வரில் கட்டமைக்கப்படவில்லை. உங்கள் நிர்வாகியைத் தொடர்பு கொள்ளவும்."
-                                            ),
+                                            text = resp?.message ?: "",
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 12.5.sp,

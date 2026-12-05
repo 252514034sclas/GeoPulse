@@ -15,6 +15,7 @@ import com.geopulse.app.MainActivity
 import com.geopulse.app.R
 import com.geopulse.app.network.ApiClient
 import com.geopulse.app.network.DeviceRegisterRequestDto
+import com.geopulse.app.network.DeviceUnregisterRequestDto
 import com.geopulse.app.network.UserSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,12 +59,27 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
                 .apply()
         }
 
+        @Volatile
+        private var lastRegisteredKey: String? = null
+        @Volatile
+        private var lastRegisteredAtMs: Long = 0L
+
         fun registerDeviceWithBackend(context: Context, token: String) {
             saveTokenLocally(context, token)
             val authToken = UserSession.getToken(context)
             if (authToken.isNullOrEmpty()) {
                 Log.d(TAG, "User not authenticated yet. Deferred device token registration.")
                 return
+            }
+
+            val dedupeKey = "${authToken.takeLast(12)}:$token"
+            val nowMs = System.currentTimeMillis()
+            synchronized(this) {
+                if (dedupeKey == lastRegisteredKey && (nowMs - lastRegisteredAtMs) < 5_000L) {
+                    return
+                }
+                lastRegisteredKey = dedupeKey
+                lastRegisteredAtMs = nowMs
             }
 
             CoroutineScope(Dispatchers.IO).launch {
@@ -83,6 +99,37 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to register device token with backend: ${e.message}")
+                }
+            }
+        }
+
+        fun unregisterDeviceWithBackend(
+            context: Context,
+            onFinished: () -> Unit = {}
+        ) {
+            val fcmToken = getSavedToken(context)?.takeIf { it.isNotBlank() }
+            val authToken = UserSession.getToken(context)
+            if (fcmToken == null || authToken.isNullOrEmpty()) {
+                onFinished()
+                return
+            }
+
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val response = ApiClient.service.unregisterDevice(
+                        DeviceUnregisterRequestDto(fcmToken = fcmToken)
+                    )
+                    if (response.isSuccessful) {
+                        Log.i(TAG, "Device token deactivated on backend upon sign-out.")
+                    } else {
+                        Log.w(TAG, "Device token unregister returned HTTP ${response.code()}")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to unregister device token: ${e.message}")
+                } finally {
+                    CoroutineScope(Dispatchers.Main).launch {
+                        onFinished()
+                    }
                 }
             }
         }
@@ -268,7 +315,7 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         val defaultSoundUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
 
         val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_geopulse_leaf)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

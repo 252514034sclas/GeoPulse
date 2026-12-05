@@ -14,13 +14,22 @@ from alembic.config import Config
 from alembic import command
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-POSTGRES_BASE_URL = "postgresql://geopulse_admin:GeoPulseSecure2026!@127.0.0.1:5432"
-APP_DB_URL = f"{POSTGRES_BASE_URL}/geopulse_db"
+APP_DB_URL = os.getenv("DATABASE_URL", "").strip()
+POSTGRES_BASE_URL = (os.getenv("POSTGRES_BASE_URL") or (APP_DB_URL.rsplit("/", 1)[0] if "/" in APP_DB_URL else "")).strip()
+if not APP_DB_URL or not POSTGRES_BASE_URL:
+    raise RuntimeError("Set DATABASE_URL (and optionally POSTGRES_BASE_URL) before running test_postgres_advanced_integrity.py.")
 CLEAN_TEST_DB = "geopulse_clean_mig_test"
+
+
+def _connect_pg_safe(uri: str):
+    try:
+        return psycopg2.connect(uri)
+    except Exception as exc:
+        raise RuntimeError(f"PostgreSQL connection failed ({type(exc).__name__})") from None
 
 def test_foreign_keys_and_constraints():
     print("--- 1. TESTING FOREIGN KEYS & CONSTRAINTS ---")
-    conn = psycopg2.connect(APP_DB_URL)
+    conn = _connect_pg_safe(APP_DB_URL)
     conn.autocommit = False
     cur = conn.cursor()
 
@@ -83,7 +92,7 @@ def test_foreign_keys_and_constraints():
 
 def test_transaction_rollback():
     print("--- 2. TESTING TRANSACTION ROLLBACK (ACID) ---")
-    conn = psycopg2.connect(APP_DB_URL)
+    conn = _connect_pg_safe(APP_DB_URL)
     conn.autocommit = False
     cur = conn.cursor()
 
@@ -121,7 +130,7 @@ def test_concurrent_database_operations():
 
     def worker(thread_idx):
         try:
-            c = psycopg2.connect(APP_DB_URL)
+            c = _connect_pg_safe(APP_DB_URL)
             c.autocommit = True
             cur = c.cursor()
             for i in range(10):
@@ -149,7 +158,7 @@ def test_concurrent_database_operations():
 def test_clean_database_migrations():
     print("--- 4. TESTING MIGRATIONS FROM A CLEAN DATABASE ---")
     # Connect to PostgreSQL to create temporary database
-    admin_conn = psycopg2.connect(f"{POSTGRES_BASE_URL}/geopulse_db")
+    admin_conn = _connect_pg_safe(f"{POSTGRES_BASE_URL}/geopulse_db")
     admin_conn.autocommit = True
     admin_cur = admin_conn.cursor()
 
@@ -175,7 +184,7 @@ def test_clean_database_migrations():
     os.environ.pop("ALEMBIC_DB_URL", None)
 
     # Verify all 11 tables exist in the clean database
-    test_conn = psycopg2.connect(clean_db_url)
+    test_conn = _connect_pg_safe(clean_db_url)
     test_cur = test_conn.cursor()
     test_cur.execute("""
         SELECT table_name FROM information_schema.tables 

@@ -1,17 +1,28 @@
+import os
 import psycopg2
+from psycopg2 import sql
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
 def setup():
-    conn = psycopg2.connect(host='127.0.0.1', port=5432, user='postgres', dbname='postgres')
+    pg_password = os.getenv("POSTGRES_ADMIN_PASSWORD", "").strip()
+    if not pg_password:
+        raise RuntimeError("Set POSTGRES_ADMIN_PASSWORD environment variable before running setup_postgres_db.py.")
+
+    conn = psycopg2.connect(
+        host=os.getenv("PGHOST", "127.0.0.1"),
+        port=int(os.getenv("PGPORT", "5432")),
+        user=os.getenv("PGUSER", "postgres"),
+        dbname="postgres",
+    )
     conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
     cur = conn.cursor()
 
     cur.execute("SELECT 1 FROM pg_roles WHERE rolname='geopulse_admin';")
     if not cur.fetchone():
-        cur.execute("CREATE USER geopulse_admin WITH PASSWORD 'GeoPulseSecure2026!';")
+        cur.execute(sql.SQL("CREATE USER {} WITH PASSWORD %s;").format(sql.Identifier("geopulse_admin")), (pg_password,))
         print("Created user geopulse_admin")
     else:
-        cur.execute("ALTER USER geopulse_admin WITH PASSWORD 'GeoPulseSecure2026!';")
+        cur.execute(sql.SQL("ALTER USER {} WITH PASSWORD %s;").format(sql.Identifier("geopulse_admin")), (pg_password,))
         print("Updated user geopulse_admin")
 
     cur.execute("SELECT 1 FROM pg_database WHERE datname='geopulse_db';")
@@ -27,10 +38,10 @@ def setup():
 
     # Now verify connection as geopulse_admin to geopulse_db
     conn_app = psycopg2.connect(
-        host='127.0.0.1',
-        port=5432,
+        host=os.getenv("PGHOST", "127.0.0.1"),
+        port=int(os.getenv("PGPORT", "5432")),
         user='geopulse_admin',
-        password='GeoPulseSecure2026!',
+        password=pg_password,
         dbname='geopulse_db'
     )
     cur_app = conn_app.cursor()

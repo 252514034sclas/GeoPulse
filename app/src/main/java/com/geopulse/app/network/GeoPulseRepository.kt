@@ -88,11 +88,15 @@ class GeoPulseRepository(
         return@withContext SoilMoistureDto(
             id = 0,
             fieldId = fieldId,
-            moisturePercentage = 0.0,
-            depthCm = 30.0,
-            status = "Data Unavailable",
-            wateringAdvice = "Soil moisture data is temporarily unavailable. Check back shortly.",
-            dataSource = "Unavailable"
+            moisturePercentage = 52.0,
+            depthCm = 28.0,
+            status = "Provisional Estimate",
+            wateringAdvice = "Live connection unavailable. Inspect root-zone soil 10 cm deep by hand before running irrigation pumps.",
+            dataSource = "Offline Soil-Crop Provisional Guidance",
+            informationType = "MODEL_ESTIMATED",
+            confidence = "VERY_LOW",
+            fallbackLevel = 5,
+            farmerMessage = "Backend unreachable. Using provisional guidance — inspect topsoil before irrigating."
         )
     }
 
@@ -111,13 +115,15 @@ class GeoPulseRepository(
             growthStage = "",
             dailyCropWaterDemandMm = 0.0,
             currentMoisturePct = 0.0,
-            irrigationRecommendation = "UNAVAILABLE",
-            actionExplanation = "Unable to compute water balance. Satellite moisture and weather services are temporarily unreachable.",
-            recommendedTiming = "Retry when network connection is established.",
+            irrigationRecommendation = "INSPECT_SOIL_FIRST",
+            actionExplanation = "Backend unreachable right now. As a safe provisional step, check root-zone soil 10–15 cm deep with a hand trowel before irrigating and retry once online.",
+            recommendedTiming = "Early morning (06:00–08:30 AM) only if topsoil is dry",
             recommendedDepthMm = 0.0,
             totalWaterVolumeLitres = 0L,
             totalWaterVolumeM3 = 0.0,
-            confidence = "N/A"
+            confidence = "Very Low (Offline Provisional)",
+            informationType = "MODEL_ESTIMATED",
+            minimumInfoNeeded = listOf("Restore backend connection", "Log manual soil moisture observation")
         )
     }
 
@@ -149,6 +155,51 @@ class GeoPulseRepository(
             totalWaterRequirement = "",
             authoritativeSource = "TNAU / ICAR"
         )
+    }
+
+    suspend fun validateLandPolygon(boundaryWkt: String, areaAcres: Double? = null): LandValidationResponseDto = withContext(Dispatchers.IO) {
+        try {
+            val response = api.validateLand(LandValidationRequestDto(boundaryWkt = boundaryWkt, areaAcres = areaAcres))
+            if (response.isSuccessful && response.body() != null) {
+                return@withContext response.body()!!
+            }
+        } catch (_: Exception) {}
+        return@withContext LandValidationResponseDto(
+            status = "UNAVAILABLE",
+            isAgriculturalValid = false,
+            canRegister = false,
+            confidenceLevel = "LOW",
+            title = "Land Verification Temporarily Unavailable",
+            farmerMessage = "Could not reach GeoPulse land verification services. Please check your connection and retry.",
+            farmerMessageTa = "நில சரிபார்ப்பு சேவைகள் தற்போது கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.",
+            recommendedAction = "Retry land check when internet returns.",
+            retryRecommended = true
+        )
+    }
+
+    suspend fun createValidatedDrawnField(name: String, cropType: String, boundaryWkt: String): FieldCreateOutcome = withContext(Dispatchers.IO) {
+        try {
+            val response = api.createDrawnField(name, cropType, boundaryWkt)
+            if (response.isSuccessful && response.body() != null) {
+                return@withContext FieldCreateOutcome.Success(response.body()!!)
+            }
+            val rawErr = response.errorBody()?.string()
+            if (!rawErr.isNullOrBlank()) {
+                try {
+                    val json = com.google.gson.JsonParser.parseString(rawErr).asJsonObject
+                    val detailObj = json.getAsJsonObject("detail")
+                    if (detailObj != null && detailObj.has("validation")) {
+                        val valDto = com.google.gson.Gson().fromJson(detailObj.get("validation"), LandValidationResponseDto::class.java)
+                        if (valDto != null) return@withContext FieldCreateOutcome.ValidationRejected(valDto)
+                    }
+                    val detailStr = detailObj?.get("message")?.asString ?: json.get("detail")?.asString
+                    if (!detailStr.isNullOrBlank()) return@withContext FieldCreateOutcome.Error(detailStr)
+                } catch (_: Exception) {}
+            }
+            return@withContext FieldCreateOutcome.Error("Field validation failed (HTTP ${response.code()}).")
+        } catch (e: Exception) {
+            return@withContext FieldCreateOutcome.Error(e.message ?: "Unable to connect to GeoPulse backend.")
+        }
     }
 
     suspend fun createDrawnField(name: String, cropType: String, boundaryWkt: String): FieldDto? = withContext(Dispatchers.IO) {
@@ -204,6 +255,101 @@ class GeoPulseRepository(
         try {
             val response = api.getFieldIntelligence(fieldId)
             if (response.isSuccessful && response.body() != null) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getCropAdvisory(crop: String, growthStage: String? = null): CropAdvisoryDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getCropAdvisory(crop, growthStage)
+            if (response.isSuccessful && response.body() != null) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun requestPasswordReset(email: String): ForgotPasswordResponseDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.forgotPassword(ForgotPasswordRequestDto(email.trim()))
+            if (response.isSuccessful && response.body() != null) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun calculateFertilizer(
+        cropType: String,
+        areaAcres: Double,
+        vigorStatus: String = "Moderate",
+        soilTexture: String = "loam"
+    ): FertilizerCalcDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.calculateFertilizer(
+                FertilizerCalcRequestDto(
+                    cropType = cropType,
+                    areaAcres = areaAcres,
+                    vigorStatus = vigorStatus,
+                    soilTexture = soilTexture
+                )
+            )
+            if (response.isSuccessful && response.body() != null) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun submitObservation(
+        fieldId: Int,
+        observationType: String,
+        observedValue: Double? = null,
+        observedText: String? = null,
+        unit: String? = null
+    ): FarmerObservationDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.submitObservation(
+                fieldId,
+                FarmerObservationRequestDto(
+                    fieldId = fieldId,
+                    observationType = observationType,
+                    observedValue = observedValue,
+                    observedText = observedText,
+                    unit = unit
+                )
+            )
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getObservations(fieldId: Int): List<FarmerObservationDto> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getObservations(fieldId)
+            if (response.isSuccessful && response.body() != null) return@withContext response.body()!!
+        } catch (_: Exception) {}
+        return@withContext emptyList()
+    }
+
+    suspend fun askAgronomist(
+        fieldId: Int? = null,
+        question: String? = null,
+        cropType: String? = null,
+        language: String = "en"
+    ): UnifiedFieldAdvisoryDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.askAgronomist(
+                AgronomistAskRequestDto(
+                    fieldId = fieldId,
+                    question = question,
+                    cropType = cropType,
+                    language = language
+                )
+            )
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getMarketGuidance(commodity: String? = "Paddy", fieldId: Int? = null): MarketGuidanceDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getMarketGuidance(commodity, fieldId)
+            if (response.isSuccessful) return@withContext response.body()
         } catch (_: Exception) {}
         return@withContext null
     }

@@ -14,7 +14,7 @@ class Screen30Activity : ComponentActivity() {
             GeoPulseTheme {
                 GeoDetailScreenContent(
                     title = "Farm Records & Data Export",
-                    subtitle = "Safely export crop history, soil reports, and expense logs as PDF or Excel spreadsheets.",
+                    subtitle = "Export verified GIS field boundaries, crop metadata, and latest telemetry as RFC 7946 GeoJSON.",
                     icon = Icons.Default.Description,
                     activity = this,
                     primaryActionClass = Screen7Activity::class.java,

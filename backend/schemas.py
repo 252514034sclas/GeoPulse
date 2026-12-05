@@ -82,6 +82,7 @@ class FieldUpdate(BaseModel):
     crop_type: Optional[str] = None
     soil_type: Optional[str] = None
     area_acres: Optional[float] = None
+    sowing_date: Optional[str] = None
     status: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
@@ -100,9 +101,59 @@ class FieldSchema(BaseModel):
     longitude: float
     boundary: Optional[str] = None
     updated_at: Optional[datetime] = None
+    land_validation_status: Optional[str] = "UNCERTAIN"
+    land_validation_confidence: Optional[str] = "LOW"
+    land_validation_score: Optional[float] = None
+    land_validated_at: Optional[datetime] = None
+    land_validation_summary: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class LandValidationRequest(BaseModel):
+    boundary_wkt: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    area_acres: Optional[float] = None
+    field_id: Optional[int] = None
+
+
+class LandValidationResponse(BaseModel):
+    status: str  # AGRICULTURAL, BUILT_UP, MIXED, UNCERTAIN, UNAVAILABLE
+    is_agricultural_valid: bool
+    can_register: bool
+    confidence_level: str  # HIGH, MODERATE, LOW
+    suitability_score: Optional[float] = None
+    area_m2: float
+    area_acres: float
+    centroid_lat: float
+    centroid_lon: float
+    building_count: int = 0
+    minor_farm_structures_count: int = 0
+    building_coverage_pct: float = 0.0
+    built_up_pct: float = 0.0
+    cropland_pct: float = 0.0
+    vegetation_pct: float = 0.0
+    water_pct: float = 0.0
+    mean_ndvi: Optional[float] = None
+    mean_ndbi: Optional[float] = None
+    cloud_cover_pct: Optional[float] = None
+    title: str
+    farmer_message: str
+    farmer_message_ta: str
+    recommended_action: str
+    recommended_action_ta: str
+    reasons: List[str] = []
+    data_sources_used: List[str] = []
+    missing_or_unavailable_sources: List[str] = []
+    image_acquisition_date: Optional[str] = None
+    land_cover_source: Optional[str] = None
+    building_footprint_source: Optional[str] = None
+    building_footprint_date: Optional[str] = None
+    limitations: List[str] = []
+    validated_at: str
+    retry_recommended: bool = False
 
 # -------------------------------------------------------------
 # Satellite Remote Sensing Schemas
@@ -177,6 +228,11 @@ class WeatherSchema(BaseModel):
     updated_at: datetime
     hourly_forecast: Optional[List[Dict[str, Any]]] = None
     daily_forecast: Optional[List[Dict[str, Any]]] = None
+    information_type: Optional[str] = None
+    confidence: Optional[str] = None
+    fallback_level: Optional[int] = None
+    farmer_message: Optional[str] = None
+    assumptions: Optional[List[str]] = None
 
     class Config:
         from_attributes = True
@@ -209,6 +265,13 @@ class SoilMoistureSchema(BaseModel):
     watering_advice: Optional[str] = "Optimal moisture level."
     recorded_at: str
     data_source: str
+    information_type: Optional[str] = None
+    confidence: Optional[str] = None
+    confidence_score: Optional[float] = None
+    fallback_level: Optional[int] = None
+    farmer_message: Optional[str] = None
+    assumptions: Optional[List[str]] = None
+    minimum_info_needed: Optional[List[str]] = None
 
     class Config:
         from_attributes = True
@@ -278,6 +341,11 @@ class FertilizerCalculateRequest(BaseModel):
     vigor_status: Optional[str] = "Moderate"
     soil_dryness: Optional[str] = "Normal"
     soil_texture: Optional[str] = "loam"
+    field_id: Optional[int] = None
+    soil_test_n_kg_ha: Optional[float] = None
+    soil_test_p_kg_ha: Optional[float] = None
+    soil_test_k_kg_ha: Optional[float] = None
+    growth_stage: Optional[str] = None
 
 class FertilizerCalculateResponse(BaseModel):
     crop_type: str
@@ -292,6 +360,14 @@ class FertilizerCalculateResponse(BaseModel):
     safety_tips: List[str]
     soil_texture: Optional[str] = "Loam"
     elemental_nutrients_kg: Optional[Dict[str, float]] = None
+    information_type: Optional[str] = None
+    confidence: Optional[str] = None
+    confidence_score: Optional[float] = None
+    fallback_level: Optional[int] = None
+    farmer_message: Optional[str] = None
+    assumptions: Optional[List[str]] = None
+    minimum_info_needed: Optional[List[str]] = None
+    recommendation: Optional[Dict[str, Any]] = None
 
 # -------------------------------------------------------------
 # Farm Budget & Expense Schemas
@@ -495,4 +571,43 @@ class FieldIntelligenceResponse(BaseModel):
     modules: Dict[str, Any]
     bilingual_dashboard: Dict[str, Any]
     guarantees: Dict[str, Any]
+
+
+# -------------------------------------------------------------
+# Unified AI-First Intelligence & Farmer Observation Schemas
+# -------------------------------------------------------------
+class FarmerObservationCreate(BaseModel):
+    field_id: int
+    observation_type: str  # soil_moisture, soil_sensor, soil_test_npk, weather, crop_stage, pest_disease, yield_record, market_price
+    observed_value: Optional[float] = None
+    observed_text: Optional[str] = None
+    unit: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+    source_label: Optional[str] = None
+    recorded_at: Optional[str] = None
+
+
+class FarmerObservationSchema(BaseModel):
+    id: int
+    user_id: int
+    field_id: int
+    observation_type: str
+    observed_value: Optional[float] = None
+    observed_text: Optional[str] = None
+    unit: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+    source_label: str
+    information_type: str
+    recorded_at: datetime
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AgronomistQueryRequest(BaseModel):
+    field_id: Optional[int] = None
+    question: Optional[str] = None
+    crop_type: Optional[str] = None
+    language: Optional[str] = "en"
 

@@ -28,6 +28,10 @@ def calculate_fertilizer_dosage(
         base_urea = 15.0  # Legume fixes atmospheric nitrogen symbiotically
         base_dap = 40.0
         base_mop = 25.0
+    elif "groundnut" in crop_lower or "peanut" in crop_lower:
+        base_urea = 12.0  # Legume crop: low starter N, prioritize P, K and pegging Gypsum
+        base_dap = 35.0
+        base_mop = 25.0
     elif "paddy" in crop_lower or "rice" in crop_lower:
         base_urea = 55.0
         base_dap = 35.0
@@ -93,22 +97,22 @@ def calculate_fertilizer_dosage(
     # Split Application Schedule tailored to soil texture
     if is_sandy:
         schedule = [
-            {"stage": "Basal Application (At Sowing)", "timing": "Day 0", "recommendation": f"Full DAP ({total_dap:.1f} kg) + 33% MOP ({total_mop * 0.33:.1f} kg) + 25% Urea ({total_urea * 0.25:.1f} kg)."},
-            {"stage": "First Top-Dressing (Early Vegetative)", "timing": "Day 20 - 25", "recommendation": f"25% Urea ({total_urea * 0.25:.1f} kg)."},
-            {"stage": "Second Top-Dressing (Tillering / Grand Growth)", "timing": "Day 40 - 45", "recommendation": f"25% Urea ({total_urea * 0.25:.1f} kg) + 33% MOP ({total_mop * 0.33:.1f} kg)."},
-            {"stage": "Third Top-Dressing (Panicle / Pre-Flowering)", "timing": "Day 60 - 65", "recommendation": f"Remaining 25% Urea ({total_urea * 0.25:.1f} kg) + 34% MOP ({total_mop * 0.34:.1f} kg)."}
+            {"stage": "At Planting (Basal)", "timing": "Day 0", "recommendation": f"Apply full DAP ({total_dap:.1f} kg), about a third of Potash ({total_mop * 0.33:.1f} kg), and a quarter of Urea ({total_urea * 0.25:.1f} kg) into moist soil."},
+            {"stage": "Early Growth Split", "timing": "Day 20 - 25", "recommendation": f"Top-dress a quarter of Urea ({total_urea * 0.25:.1f} kg) after weeding when soil is damp."},
+            {"stage": "Tillering / Active Growth Split", "timing": "Day 40 - 45", "recommendation": f"Apply a quarter of Urea ({total_urea * 0.25:.1f} kg) and about a third of Potash ({total_mop * 0.33:.1f} kg)."},
+            {"stage": "Pre-Flowering / Panicle Split", "timing": "Day 60 - 65", "recommendation": f"Apply remaining Urea ({total_urea * 0.25:.1f} kg) and Potash ({total_mop * 0.34:.1f} kg) on damp soil."}
         ]
         schedule_ta = [
-            {"stage": "அடி உரம் (விதைப்பின் போது)", "timing": "நாள் 0", "recommendation": f"முழு டிஏபி ({total_dap:.1f} கிகி) + 33% பொட்டாஷ் ({total_mop * 0.33:.1f} கிகி) + 25% யூரியா ({total_urea * 0.25:.1f} கிகி)."},
-            {"stage": "முதல் மேலுரம் (ஆரம்ப வளர்ச்சி நிலை)", "timing": "நாள் 20 - 25", "recommendation": f"25% யூரியா ({total_urea * 0.25:.1f} கிகி)."},
-            {"stage": "இரண்டாம் மேலுரம் (தூர்கட்டும் நிலை)", "timing": "நாள் 40 - 45", "recommendation": f"25% யூரியா ({total_urea * 0.25:.1f} கிகி) + 33% பொட்டாஷ் ({total_mop * 0.33:.1f} கிகி)."},
-            {"stage": "மூன்றாம் மேலுரம் (கதிர் உருவாகும் நிலை)", "timing": "நாள் 60 - 65", "recommendation": f"மீதமுள்ள 25% யூரியா ({total_urea * 0.25:.1f} கிகி) + 34% பொட்டாஷ் ({total_mop * 0.34:.1f} கிகி)."}
+            {"stage": "அடி உரம் (விதைப்பின் போது)", "timing": "நாள் 0", "recommendation": f"முழு டிஏபி ({total_dap:.1f} கிகி) + மூன்றில் ஒரு பங்கு பொட்டாஷ் ({total_mop * 0.33:.1f} கிகி) + கால் பங்கு யூரியா ({total_urea * 0.25:.1f} கிகி)."},
+            {"stage": "முதல் மேலுரம் (ஆரம்ப வளர்ச்சி நிலை)", "timing": "நாள் 20 - 25", "recommendation": f"கால் பங்கு யூரியா ({total_urea * 0.25:.1f} கிகி)."},
+            {"stage": "இரண்டாம் மேலுரம் (தூர்கட்டும் நிலை)", "timing": "நாள் 40 - 45", "recommendation": f"கால் பங்கு யூரியா ({total_urea * 0.25:.1f} கிகி) + மூன்றில் ஒரு பங்கு பொட்டாஷ் ({total_mop * 0.33:.1f} கிகி)."},
+            {"stage": "மூன்றாம் மேலுரம் (கதிர் உருவாகும் நிலை)", "timing": "நாள் 60 - 65", "recommendation": f"மீதமுள்ள யூரியா ({total_urea * 0.25:.1f} கிகி) + பொட்டாஷ் ({total_mop * 0.34:.1f} கிகி)."}
         ]
     else:
         schedule = [
-            {"stage": "Basal Application (At Sowing)", "timing": "Day 0", "recommendation": f"Full dose DAP ({total_dap:.1f} kg) + 50% MOP ({total_mop * 0.5:.1f} kg)."},
-            {"stage": "First Top-Dressing (Tillering Stage)", "timing": "Day 25 - 35", "recommendation": f"50% Urea ({total_urea * 0.5:.1f} kg) applied when soil is damp."},
-            {"stage": "Second Top-Dressing (Pre-Flowering)", "timing": "Day 50 - 60", "recommendation": f"Remaining 50% Urea ({total_urea * 0.5:.1f} kg) + 50% MOP ({total_mop * 0.5:.1f} kg)."}
+            {"stage": "At Planting (Basal)", "timing": "Day 0", "recommendation": f"Apply full DAP ({total_dap:.1f} kg) and half of Potash ({total_mop * 0.5:.1f} kg) into moist soil at planting."},
+            {"stage": "First Top-Dressing (Tillering / Early Growth)", "timing": "Day 25 - 35", "recommendation": f"Spread half of Urea ({total_urea * 0.5:.1f} kg) evenly while topsoil is moist."},
+            {"stage": "Second Top-Dressing (Before Flowering)", "timing": "Day 50 - 60", "recommendation": f"Spread remaining Urea ({total_urea * 0.5:.1f} kg) and rest of Potash ({total_mop * 0.5:.1f} kg)."}
         ]
         schedule_ta = [
             {"stage": "அடி உரம் (விதைப்பின் போது)", "timing": "நாள் 0", "recommendation": f"முழு அளவு டிஏபி ({total_dap:.1f} கிகி) + 50% பொட்டாஷ் ({total_mop * 0.5:.1f} கிகி)."},

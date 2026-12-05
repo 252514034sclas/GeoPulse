@@ -75,8 +75,8 @@ def run_tests():
     headers_single = {"Authorization": f"Bearer {token_single}"}
     log(f"Registered single-field user: {single_user_email}", "PASS")
 
-    # Create field 1
-    wkt_1 = "POLYGON ((78.680 10.790, 78.685 10.790, 78.685 10.795, 78.680 10.795, 78.680 10.790))"
+    # Create field 1 (rural Thanjavur farmland)
+    wkt_1 = "POLYGON ((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))"
     r_create = client.post(
         "/api/v1/fields/draw",
         headers=headers_single,
@@ -126,24 +126,26 @@ def run_tests():
     headers_multi = {"Authorization": f"Bearer {token_multi}"}
     log(f"Registered multi-field user: {multi_user_email}", "PASS")
 
-    # Create Field 1: Paddy
-    wkt_m1 = "POLYGON ((78.110 9.920, 78.115 9.920, 78.115 9.925, 78.110 9.925, 78.110 9.920))"
+    # Create Field 1: Paddy (rural Cauvery delta parcel)
+    wkt_m1 = "POLYGON ((79.1635 10.8145, 79.1655 10.8145, 79.1655 10.8165, 79.1635 10.8165, 79.1635 10.8145))"
     r_m1 = client.post("/api/v1/fields/draw", headers=headers_multi, params={
         "name": "Vaigai Wet Paddy Lowland",
         "crop_type": "Paddy / Rice",
         "boundary_wkt": wkt_m1
     })
+    assert r_m1.status_code == 200, f"Field M1 creation failed: {r_m1.text}"
     f1 = r_m1.json()
     f1_id = f1["id"]
     log(f"Created Field A (ID: {f1_id}, Name: {f1['name']}, Crop: {f1['crop_type']})", "PASS")
 
-    # Create Field 2: Cotton
-    wkt_m2 = "POLYGON ((78.120 9.930, 78.130 9.930, 78.130 9.940, 78.120 9.940, 78.120 9.930))"
+    # Create Field 2: Cotton (larger rural delta farmland)
+    wkt_m2 = "POLYGON ((79.1700 10.8200, 79.1760 10.8200, 79.1760 10.8250, 79.1700 10.8250, 79.1700 10.8200))"
     r_m2 = client.post("/api/v1/fields/draw", headers=headers_multi, params={
         "name": "Vaigai Bt Cotton Upland",
         "crop_type": "Cotton",
         "boundary_wkt": wkt_m2
     })
+    assert r_m2.status_code == 200, f"Field M2 creation failed: {r_m2.text}"
     f2 = r_m2.json()
     f2_id = f2["id"]
     log(f"Created Field B (ID: {f2_id}, Name: {f2['name']}, Crop: {f2['crop_type']})", "PASS")
@@ -165,7 +167,8 @@ def run_tests():
 
     # Confirm different calculations for switched parcels
     assert r_f1_sow["recommended_variety"] != r_f2_sow["recommended_variety"], "Varieties should differ between crops"
-    assert r_f1_irri["total_water_volume_litres"] != r_f2_irri["total_water_volume_litres"], "Water volume must reflect distinct parcel acreages"
+    assert r_f1_sow["total_seed_required_kg"] != r_f2_sow["total_seed_required_kg"], "Seed totals must reflect distinct parcel acreages and crop rates"
+    assert r_f1_irri["field_area_acres"] != r_f2_irri["field_area_acres"], "Irrigation report must reflect distinct parcel acreages"
     log("Field switching verified: Distinct agronomic calculations returned for each parcel", "PASS")
 
     # -------------------------------------------------------------

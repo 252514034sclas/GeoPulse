@@ -8,12 +8,23 @@ import os
 import sys
 import sqlite3
 from datetime import datetime
+from urllib.parse import urlsplit
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SQLITE_DB_PATH = os.path.join(BASE_DIR, "geopulse.db")
-POSTGRES_URL = "postgresql://geopulse_admin:GeoPulseSecure2026!@127.0.0.1:5432/geopulse_db"
+POSTGRES_URL = os.getenv("DATABASE_URL", "").strip()
+if not POSTGRES_URL:
+    raise RuntimeError("Set DATABASE_URL environment variable before running migrate_sqlite_to_postgres.py.")
+
+
+def _safe_db_target(uri: str) -> str:
+    parsed = urlsplit(uri)
+    host = parsed.hostname or "unknown-host"
+    port = f":{parsed.port}" if parsed.port else ""
+    db = (parsed.path or "").lstrip("/") or "unknown-db"
+    return f"{parsed.scheme}://{host}{port}/{db}"
 
 def parse_dt(val):
     if val is None:
@@ -40,7 +51,7 @@ def migrate():
     print("=" * 70)
     print("GeoPulse SQLite -> PostgreSQL Data Migration")
     print(f"Source SQLite: {SQLITE_DB_PATH}")
-    print(f"Target Postgres: {POSTGRES_URL}")
+    print(f"Target Postgres: {_safe_db_target(POSTGRES_URL)}")
     print("=" * 70)
 
     if not os.path.exists(SQLITE_DB_PATH):
@@ -50,7 +61,10 @@ def migrate():
     sqlite_conn.row_factory = sqlite3.Row
     s_cur = sqlite_conn.cursor()
 
-    pg_conn = psycopg2.connect(POSTGRES_URL)
+    try:
+        pg_conn = psycopg2.connect(POSTGRES_URL)
+    except Exception as exc:
+        raise RuntimeError(f"Failed to connect to PostgreSQL ({_safe_db_target(POSTGRES_URL)}): {type(exc).__name__}") from None
     p_cur = pg_conn.cursor()
 
     # Define tables in dependency order

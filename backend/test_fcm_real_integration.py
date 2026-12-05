@@ -47,33 +47,34 @@ class TestFCMRealIntegration(unittest.TestCase):
     # -------------------------------------------------------------------------
     def test_01_channel_routing(self):
         """Verify that priority CRITICAL and categories route to the exact 5 specified channels."""
-        # Critical priority -> geopulse_critical
-        res_crit = send_fcm_notification("test_tok_1", "Heatwave", "Extreme Heat", priority="CRITICAL", category="Weather")
-        self.assertEqual(res_crit["channel_id"], "geopulse_critical")
+        with patch("services.fcm_service.is_simulation_mode", return_value=True):
+            # Critical priority -> geopulse_critical
+            res_crit = send_fcm_notification("test_tok_1", "Heatwave", "Extreme Heat", priority="CRITICAL", category="Weather")
+            self.assertEqual(res_crit["channel_id"], "geopulse_critical")
 
-        # Severe weather category -> geopulse_critical
-        res_severe = send_fcm_notification("test_tok_2", "Storm", "Severe Storm", priority="HIGH", category="SevereWeather")
-        self.assertEqual(res_severe["channel_id"], "geopulse_critical")
+            # Severe weather category -> geopulse_critical
+            res_severe = send_fcm_notification("test_tok_2", "Storm", "Severe Storm", priority="HIGH", category="SevereWeather")
+            self.assertEqual(res_severe["channel_id"], "geopulse_critical")
 
-        # Weather category -> geopulse_weather
-        res_weather = send_fcm_notification("test_tok_3", "Rain", "Rain Forecast", priority="HIGH", category="Weather")
-        self.assertEqual(res_weather["channel_id"], "geopulse_weather")
+            # Weather category -> geopulse_weather
+            res_weather = send_fcm_notification("test_tok_3", "Rain", "Rain Forecast", priority="HIGH", category="Weather")
+            self.assertEqual(res_weather["channel_id"], "geopulse_weather")
 
-        # Spraying category -> geopulse_weather
-        res_spray = send_fcm_notification("test_tok_4", "Spray", "Wind alert", priority="MEDIUM", category="Spraying")
-        self.assertEqual(res_spray["channel_id"], "geopulse_weather")
+            # Spraying category -> geopulse_weather
+            res_spray = send_fcm_notification("test_tok_4", "Spray", "Wind alert", priority="MEDIUM", category="Spraying")
+            self.assertEqual(res_spray["channel_id"], "geopulse_weather")
 
-        # Irrigation category -> geopulse_irrigation
-        res_irr = send_fcm_notification("test_tok_5", "Irrigation", "Water needed", priority="HIGH", category="Irrigation")
-        self.assertEqual(res_irr["channel_id"], "geopulse_irrigation")
+            # Irrigation category -> geopulse_irrigation
+            res_irr = send_fcm_notification("test_tok_5", "Irrigation", "Water needed", priority="HIGH", category="Irrigation")
+            self.assertEqual(res_irr["channel_id"], "geopulse_irrigation")
 
-        # CropHealth category -> geopulse_crop_health
-        res_crop = send_fcm_notification("test_tok_6", "Vigor", "NDVI drop", priority="HIGH", category="CropHealth")
-        self.assertEqual(res_crop["channel_id"], "geopulse_crop_health")
+            # CropHealth category -> geopulse_crop_health
+            res_crop = send_fcm_notification("test_tok_6", "Vigor", "NDVI drop", priority="HIGH", category="CropHealth")
+            self.assertEqual(res_crop["channel_id"], "geopulse_crop_health")
 
-        # Agronomy / default category -> geopulse_agronomy
-        res_agro = send_fcm_notification("test_tok_7", "Stage", "Tillering stage", priority="MEDIUM", category="Agronomy")
-        self.assertEqual(res_agro["channel_id"], "geopulse_agronomy")
+            # Agronomy / default category -> geopulse_agronomy
+            res_agro = send_fcm_notification("test_tok_7", "Stage", "Tillering stage", priority="MEDIUM", category="Agronomy")
+            self.assertEqual(res_agro["channel_id"], "geopulse_agronomy")
 
     # -------------------------------------------------------------------------
     # 2. Multicast FCM Delivery Support
@@ -81,14 +82,15 @@ class TestFCMRealIntegration(unittest.TestCase):
     def test_02_multicast_fcm_delivery(self):
         """Verify multicast push delivery across multiple tokens with simulation fallback."""
         tokens = ["fcm_tok_pixel_1", "fcm_tok_galaxy_2", "fcm_tok_tablet_3"]
-        result = send_multicast_fcm_notification(
-            tokens=tokens,
-            title="Field Advisory",
-            body="Inspect parcel",
-            data={"field_id": "101"},
-            priority="HIGH",
-            category="CropHealth"
-        )
+        with patch("services.fcm_service.is_simulation_mode", return_value=True):
+            result = send_multicast_fcm_notification(
+                tokens=tokens,
+                title="Field Advisory",
+                body="Inspect parcel",
+                data={"field_id": "101"},
+                priority="HIGH",
+                category="CropHealth"
+            )
         self.assertIn(result["status"], ["simulated", "sent"])
         self.assertEqual(result["total_tokens"], 3)
         self.assertEqual(result["success_count"], 3)
@@ -242,15 +244,34 @@ class TestFCMRealIntegration(unittest.TestCase):
     # -------------------------------------------------------------------------
     def test_06_fcm_status_truthful_telemetry(self):
         """Verify FCM configuration status truthfully reports simulation mode vs live credentials."""
-        status = get_fcm_configuration_status()
-        self.assertIn("firebase_admin_sdk_installed", status)
-        self.assertIn("is_simulation_mode", status)
-        self.assertIn("credentials_configured", status)
-        self.assertIn("supported_env_vars", status)
-        self.assertIn("http_v1_endpoint", status)
-        # When credentials are not configured in test environment
-        self.assertTrue(status["is_simulation_mode"])
-        self.assertFalse(status["credentials_configured"])
+        import services.fcm_service as fcm_mod
+
+        orig_init, orig_sim, orig_proj, orig_err = (
+            fcm_mod._firebase_initialized,
+            fcm_mod._is_simulation_mode,
+            fcm_mod._configured_project_id,
+            fcm_mod._credential_error,
+        )
+        try:
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            with patch.dict(os.environ, {}, clear=False):
+                for key in ("FIREBASE_CREDENTIALS_JSON", "FIREBASE_SERVICE_ACCOUNT_KEY", "FIREBASE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+                    os.environ.pop(key, None)
+                status = get_fcm_configuration_status()
+            self.assertIn("firebase_admin_sdk_installed", status)
+            self.assertIn("is_simulation_mode", status)
+            self.assertIn("credentials_configured", status)
+            self.assertIn("supported_env_vars", status)
+            self.assertIn("http_v1_endpoint", status)
+            # When credentials are not configured in test environment
+            self.assertTrue(status["is_simulation_mode"])
+            self.assertFalse(status["credentials_configured"])
+        finally:
+            fcm_mod._firebase_initialized = orig_init
+            fcm_mod._is_simulation_mode = orig_sim
+            fcm_mod._configured_project_id = orig_proj
+            fcm_mod._credential_error = orig_err
 
     # -------------------------------------------------------------------------
     # 6. Bilingual Coverage (English & Tamil) for All 7 Rules
@@ -331,6 +352,8 @@ class TestFCMRealIntegration(unittest.TestCase):
 
         orig_init = fcm_mod._firebase_initialized
         orig_sim = fcm_mod._is_simulation_mode
+        orig_proj = fcm_mod._configured_project_id
+        orig_err = fcm_mod._credential_error
         try:
             # A. Unconfigured environment -> truthful simulation mode
             fcm_mod._firebase_initialized = False
@@ -376,12 +399,129 @@ class TestFCMRealIntegration(unittest.TestCase):
                 self.assertEqual(live_res["channel_id"], "geopulse_irrigation")
 
             with patch.object(fcm_mod.messaging, "send", side_effect=fcm_mod.messaging.UnregisteredError("Requested entity was not found.")):
-                unreg_res = fcm_mod.send_fcm_notification("stale_token_xyz", "Alert", "Body")
+                unreg_res = fcm_mod.send_fcm_notification("stale_token_xyz", "Alert", "Body", priority="CRITICAL", category="Weather")
                 self.assertEqual(unreg_res["status"], "unregistered")
                 self.assertIsNone(unreg_res["message_id"])
+                self.assertEqual(unreg_res["channel_id"], "geopulse_critical")
+
+            with patch.object(fcm_mod.messaging, "send", side_effect=RuntimeError("transient error")):
+                fail_res = fcm_mod.send_fcm_notification("valid_looking_token", "Alert", "Body", priority="HIGH", category="Irrigation")
+                self.assertEqual(fail_res["status"], "failed")
+                self.assertIsNone(fail_res["message_id"])
+                self.assertEqual(fail_res["channel_id"], "geopulse_irrigation")
+
+            empty_res = fcm_mod.send_fcm_notification("", "Alert", "Body", priority="HIGH", category="CropHealth")
+            self.assertEqual(empty_res["status"], "failed")
+            self.assertIsNone(empty_res["message_id"])
+            self.assertEqual(empty_res["channel_id"], "geopulse_crop_health")
+
+            empty_multi = fcm_mod.send_multicast_fcm_notification([], "Alert", "Body", priority="HIGH", category="Agronomy")
+            self.assertEqual(empty_multi["status"], "failed")
+            self.assertEqual(empty_multi["channel_id"], "geopulse_agronomy")
+
+            # C. Malformed service account JSON -> safe fallback with diagnostic error and no secret leak
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            with patch.dict(os.environ, {"FIREBASE_CREDENTIALS_JSON": '{"type":"invalid_type","private_key":"SECRET_SHOULD_NOT_LEAK"}'}, clear=False):
+                for key in ("FIREBASE_SERVICE_ACCOUNT_KEY", "FIREBASE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+                    os.environ.pop(key, None)
+                bad_status = fcm_mod.get_fcm_configuration_status()
+                self.assertTrue(bad_status["is_simulation_mode"])
+                self.assertFalse(bad_status["credentials_configured"])
+                self.assertIsNotNone(bad_status["credential_validation_error"])
+                self.assertNotIn("SECRET_SHOULD_NOT_LEAK", str(bad_status))
         finally:
             fcm_mod._firebase_initialized = orig_init
             fcm_mod._is_simulation_mode = orig_sim
+            fcm_mod._configured_project_id = orig_proj
+            fcm_mod._credential_error = orig_err
+
+    def test_09_multicast_scheduler_delivery_persistence_and_cleanup(self):
+        """Verify scheduler uses multicast for multiple devices, persists delivery status, and deactivates invalid tokens."""
+        ts = int(datetime.utcnow().timestamp()) + 100
+        user = models.UserModel(
+            email=f"fcm_multi_{ts}@geopulse.test",
+            full_name="Multicast Farmer",
+            hashed_password="hash",
+            farm_name="Multi Farm",
+            preferred_language="en",
+        )
+        self.db.add(user)
+        self.db.commit()
+        self.db.refresh(user)
+
+        dev1 = models.DeviceTokenModel(user_id=user.id, fcm_token=f"tok_ok_{ts}", is_active=True)
+        dev2 = models.DeviceTokenModel(user_id=user.id, fcm_token=f"tok_stale_{ts}", is_active=True)
+        field = models.FieldModel(
+            user_id=user.id,
+            name="Delta Plot",
+            crop_type="Paddy",
+            area_acres=2.0,
+            latitude=10.785,
+            longitude=79.1345,
+        )
+        self.db.add_all([dev1, dev2, field])
+        self.db.commit()
+        self.db.refresh(dev1)
+        self.db.refresh(dev2)
+
+        mock_alert = [{
+            "field_id": field.id,
+            "category": "Irrigation",
+            "priority": "HIGH",
+            "deduplication_key": f"irr_multi_{ts}",
+            "title_en": "Irrigation Due",
+            "title_ta": "நீர்ப்பாசனம்",
+            "message_en": "Apply 20 mm irrigation.",
+            "message_ta": "20 மி.மீ நீர்ப்பாசனம் செய்யவும்.",
+            "action_needed": "Irrigate",
+            "recommended_datetime": "Tomorrow 06:00 IST",
+            "input_quantity": "20 mm",
+            "reason": "RAW threshold reached.",
+            "source": "FAO-56",
+            "source_data_timestamp": "2026-12-01",
+            "confidence": "HIGH",
+            "expires_at": None,
+        }]
+        multi_reply = {
+            "status": "sent",
+            "channel_id": "geopulse_irrigation",
+            "total_tokens": 2,
+            "success_count": 1,
+            "failure_count": 1,
+            "unregistered_tokens": [dev2.fcm_token],
+            "responses": [
+                {"token": dev1.fcm_token, "status": "sent", "message_id": "projects/geopulse-app-2026/messages/ok1"},
+                {"token": dev2.fcm_token, "status": "unregistered", "error": "Requested entity was not found."},
+            ],
+        }
+        try:
+            with patch("services.notification_scheduler.OpenMeteoAdapter.get_forecast", return_value={"status": "LIVE_SUCCESS"}), \
+                 patch("services.notification_scheduler.AgriculturalDecisionEngine.evaluate_field", return_value=mock_alert), \
+                 patch("services.notification_scheduler.send_multicast_fcm_notification", return_value=multi_reply) as mock_multi:
+                summary = evaluate_user_fields(user.id, self.db, bypass_quiet_hours=True)
+                self.assertEqual(mock_multi.call_count, 1)
+                self.assertEqual(summary["notifications_sent_count"], 2)
+                self.db.refresh(dev1)
+                self.db.refresh(dev2)
+                self.assertTrue(dev1.is_active)
+                self.assertFalse(dev2.is_active)
+                deliveries = self.db.query(models.NotificationDeliveryModel).filter(
+                    models.NotificationDeliveryModel.device_id.in_([dev1.id, dev2.id])
+                ).all()
+                self.assertEqual({d.device_id: d.status for d in deliveries}, {dev1.id: "sent", dev2.id: "unregistered"})
+        finally:
+            self.db.query(models.NotificationDeliveryModel).filter(
+                models.NotificationDeliveryModel.device_id.in_([dev1.id, dev2.id])
+            ).delete(synchronize_session=False)
+            self.db.query(models.NotificationEventModel).filter(
+                models.NotificationEventModel.user_id == user.id
+            ).delete(synchronize_session=False)
+            self.db.query(models.FieldModel).filter(models.FieldModel.user_id == user.id).delete(synchronize_session=False)
+            self.db.query(models.DeviceTokenModel).filter(models.DeviceTokenModel.user_id == user.id).delete(synchronize_session=False)
+            self.db.query(models.NotificationPreferenceModel).filter(models.NotificationPreferenceModel.user_id == user.id).delete(synchronize_session=False)
+            self.db.query(models.UserModel).filter(models.UserModel.id == user.id).delete(synchronize_session=False)
+            self.db.commit()
 
 
 if __name__ == "__main__":

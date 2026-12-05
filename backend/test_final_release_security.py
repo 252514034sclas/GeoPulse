@@ -102,15 +102,14 @@ class TestFinalReleaseSecurity(unittest.TestCase):
         self.assertEqual(data_non["message"], data_exist["message"])
 
     def test_agmarknet_historical_benchmark_transparency(self):
-        """Verify AGMARKNET adapter labels fallback data as HISTORICAL_BENCHMARK_REFERENCE, not live."""
+        """Verify unconfigured AGMARKNET adapter never fabricates fallback prices."""
         adapter = AgmarknetAdapter()
         prices = adapter.get_mandi_prices()
-        self.assertTrue(len(prices) > 0)
-        for p in prices:
-            if not adapter.is_configured:
-                self.assertFalse(p["is_live"])
-                self.assertEqual(p["data_status"], "HISTORICAL_BENCHMARK_REFERENCE")
-                self.assertEqual(p["arrival_date"], "2026-11-15")
+        if not adapter.is_configured:
+            self.assertEqual(prices, [])
+            status = adapter.get_status()
+            self.assertEqual(status["data_mode"], "UNAVAILABLE")
+            self.assertFalse(status["is_configured"])
 
     def test_bhoonidhi_radar_not_implemented(self):
         """Verify ISRO adapter explicitly reports radar processing as NOT IMPLEMENTED."""
@@ -120,6 +119,20 @@ class TestFinalReleaseSecurity(unittest.TestCase):
         eos04 = adapter.query_eos04_soil_moisture(10.96, 79.38)
         self.assertEqual(eos04["status"], "NOT_IMPLEMENTED")
         self.assertIsNone(eos04["measured_value"])
+
+    def test_crop_advisory_endpoint_honest_knowledge(self):
+        """Verify /api/v1/knowledge/crop-advisory returns TNAU/ICAR source and toll-free Kisan helpline."""
+        res = self.client.get("/api/v1/knowledge/crop-advisory", params={"crop": "Paddy"})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("Paddy", data["crop"])
+        self.assertIn("1800-180-1551", data["government_helpline"])
+        self.assertIn("TNAU", data["official_source"])
+
+    def test_fields_geojson_requires_authentication(self):
+        """Verify /api/v1/fields/geojson rejects unauthenticated access."""
+        res = self.client.get("/api/v1/fields/geojson")
+        self.assertEqual(res.status_code, 401)
 
 if __name__ == "__main__":
     unittest.main()

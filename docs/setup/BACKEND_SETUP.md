@@ -79,16 +79,21 @@ Create your local `.env` file by copying the template:
 
 ### Quick Start Database Configuration
 
-Open `backend/.env` in any text editor. By default, it is configured for SQLite:
+Open `backend/.env` and generate a unique JWT signing key (required at startup; blank or example keys fail fast):
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+For quick SQLite startup, set `DATABASE_URL` and paste your generated `SECRET_KEY`:
 ```env
 DATABASE_URL=sqlite:///./geopulse.db
-SECRET_KEY=geopulse_dev_secret_key_change_in_production_2026
+SECRET_KEY=<your-generated-random-secret>
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_SECONDS=604800
 ```
 
 > [!NOTE]
-> All external APIs (Copernicus, Bhoonidhi, Weather, AGMARKNET) are configured with graceful degradation. If you do not have external API keys, the server will operate in simulation/cached benchmark mode with zero crashes.
+> Open-Meteo weather and Sentinel-2 STAC catalog queries work without API keys. Optional providers (`BHOONIDHI_*`, `DATA_GOV_IN_API_KEY`, `FIREBASE_CREDENTIALS*`, SMTP) gracefully report `NOT_CONFIGURED`, `UNAVAILABLE`, `SIMULATION_MODE`, or `DELIVERY_UNAVAILABLE` without crashing.
 
 ---
 
@@ -152,28 +157,16 @@ Press `Ctrl + C` to stop the server.
 
 ## 6. Running Automated Tests
 
-GeoPulse includes a test suite with 161 backend tests ensuring agricultural decision logic, satellite ingestion, weather forecasting, and security rules remain reliable.
+GeoPulse includes offline CI-safe suites (SQLite-compatible) as well as full integration suites (verified at **162 passing `unittest` cases across 16 suites** plus **24/24 domain checks in `test_api.py`** when run against PostgreSQL):
 
-Run the test suites with Python's built-in `unittest` runner:
-
-### Core Integration & Satellite Tests:
+### CI-Safe Offline Suites (No PostgreSQL Required):
 ```bash
-python -m unittest test_bhoonidhi_integration.py -v
+python -m unittest test_data_integrity_security.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py
 ```
 
-### Weather Decision & Notification Audit:
+### Live API Domain Suite (with Uvicorn running on port 8000):
 ```bash
-python -m unittest test_weather_accuracy_audit.py test_notification_audit.py test_production_delivery_closure.py -v
-```
-
-### Complete Satellite Pipeline & Prediction Engine:
-```bash
-python -m unittest test_complete_satellite_pipeline.py test_agricultural_prediction_engine.py test_satellite_p0_fixes.py -v
-```
-
-### Run All Passing Suites:
-```bash
-python -m unittest test_bhoonidhi_integration.py test_production_delivery_closure.py test_weather_accuracy_audit.py test_notification_audit.py test_fcm_notifications.py test_fcm_real_integration.py test_final_release_security.py
+python test_api.py
 ```
 
 ---

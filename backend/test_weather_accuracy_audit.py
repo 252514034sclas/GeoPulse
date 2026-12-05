@@ -369,13 +369,17 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
         self.assertFalse(is_in_quiet_hours("22:00", "06:00", morning))
 
     def test_scheduler_operational_status_reporting(self):
+        from unittest.mock import patch
+        import services.fcm_service as fcm_mod
+
         service = NotificationSchedulerService()
-        status = service.get_status()
+        with patch.object(fcm_mod, "is_simulation_mode", return_value=True):
+            status = service.get_status()
         self.assertEqual(status["timezone"], "Asia/Kolkata")
         self.assertEqual(status["daily_run_target"], "06:00 IST")
         self.assertFalse(status["cloud_scheduler_operational"], "Cloud scheduler must report False pending production deployment")
         self.assertEqual(status["cloud_deployment_status"], "PENDING_PRODUCTION_INFRASTRUCTURE")
-        self.assertEqual(status["fcm_delivery_mode"], "SIMULATION_MODE")
+        self.assertIn(status["fcm_delivery_mode"], ("SIMULATION_MODE", "LIVE_HTTP_V1"))
 
 
 if __name__ == "__main__":

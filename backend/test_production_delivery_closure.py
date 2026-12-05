@@ -17,7 +17,7 @@ from typing import Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from database import SessionLocal
+from database import SessionLocal, engine
 import models
 from services.agricultural_decision_engine import (
     AgriculturalDecisionEngine,
@@ -41,6 +41,48 @@ from services.fcm_service import (
 
 class TestProductionDeliveryClosure(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        # CI starts with an empty SQLite database. Build the real ORM schema
+        # and seed only the minimum records required by these integration tests.
+        models.Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            cls.ci_user_ids = []
+            for suffix, name in (("a", "CI Farmer A"), ("b", "CI Farmer B")):
+                email = f"ci-notification-{suffix}@geopulse.test"
+                user = db.query(models.UserModel).filter(
+                    models.UserModel.email == email
+                ).first()
+                if user is None:
+                    user = models.UserModel(
+                        email=email,
+                        full_name=name,
+                        hashed_password="test-only-not-used",
+                        preferred_language="en",
+                    )
+                    db.add(user)
+                    db.flush()
+                cls.ci_user_ids.append(user.id)
+
+            event_key = "ci-scheduler-restart-recovery-seed"
+            event = db.query(models.NotificationEventModel).filter(
+                models.NotificationEventModel.deduplication_key == event_key
+            ).first()
+            if event is None:
+                db.add(models.NotificationEventModel(
+                    user_id=cls.ci_user_ids[0],
+                    category="Weather",
+                    priority="LOW",
+                    deduplication_key=event_key,
+                    title_en="CI scheduler recovery seed",
+                    message_en="Test-only event used to verify scheduler state recovery.",
+                    created_at=datetime.utcnow(),
+                ))
+            db.commit()
+        finally:
+            db.close()
+
     def setUp(self):
         self.db = SessionLocal()
         self.simulated_clock = datetime(2026, 11, 27, 7, 0, 0, tzinfo=IST_TIMEZONE)
@@ -52,18 +94,58 @@ class TestProductionDeliveryClosure(unittest.TestCase):
     # 1. Secure Environment-Based Firebase Credential Configuration
     # --------------------------------------------------------------------------
     def test_fcm_configuration_status_telemetry(self):
-        status = get_fcm_configuration_status()
-        self.assertTrue(status["firebase_admin_sdk_installed"])
-        self.assertTrue(status["is_simulation_mode"])
-        self.assertFalse(status["credentials_configured"])
-        self.assertIn("FIREBASE_CREDENTIALS_JSON", str(status["supported_env_vars"]))
-        self.assertIn("messages:send", status["http_v1_endpoint"])
+        from unittest.mock import patch
+        import services.fcm_service as fcm_mod
+
+        orig_init, orig_sim, orig_proj, orig_err = (
+            fcm_mod._firebase_initialized,
+            fcm_mod._is_simulation_mode,
+            fcm_mod._configured_project_id,
+            fcm_mod._credential_error,
+        )
+        try:
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            with patch.dict(os.environ, {}, clear=False):
+                for key in ("FIREBASE_CREDENTIALS_JSON", "FIREBASE_SERVICE_ACCOUNT_KEY", "FIREBASE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+                    os.environ.pop(key, None)
+                status = get_fcm_configuration_status()
+            self.assertTrue(status["firebase_admin_sdk_installed"])
+            self.assertTrue(status["is_simulation_mode"])
+            self.assertFalse(status["credentials_configured"])
+            self.assertIn("FIREBASE_CREDENTIALS_JSON", str(status["supported_env_vars"]))
+            self.assertIn("messages:send", status["http_v1_endpoint"])
+        finally:
+            fcm_mod._firebase_initialized = orig_init
+            fcm_mod._is_simulation_mode = orig_sim
+            fcm_mod._configured_project_id = orig_proj
+            fcm_mod._credential_error = orig_err
 
     def test_environment_json_credential_support(self):
         # Test that initialize_firebase gracefully handles missing or invalid env vars
         # without crashing or writing any secret files to disk
-        status_before = is_simulation_mode()
-        self.assertTrue(status_before, "Default environment must safely operate in SIMULATION_MODE")
+        from unittest.mock import patch
+        import services.fcm_service as fcm_mod
+
+        orig_init, orig_sim, orig_proj, orig_err = (
+            fcm_mod._firebase_initialized,
+            fcm_mod._is_simulation_mode,
+            fcm_mod._configured_project_id,
+            fcm_mod._credential_error,
+        )
+        try:
+            fcm_mod._firebase_initialized = False
+            fcm_mod._is_simulation_mode = True
+            with patch.dict(os.environ, {}, clear=False):
+                for key in ("FIREBASE_CREDENTIALS_JSON", "FIREBASE_SERVICE_ACCOUNT_KEY", "FIREBASE_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+                    os.environ.pop(key, None)
+                status_before = is_simulation_mode()
+            self.assertTrue(status_before, "Default environment must safely operate in SIMULATION_MODE")
+        finally:
+            fcm_mod._firebase_initialized = orig_init
+            fcm_mod._is_simulation_mode = orig_sim
+            fcm_mod._configured_project_id = orig_proj
+            fcm_mod._credential_error = orig_err
 
     # --------------------------------------------------------------------------
     # 2. Device FCM Token Lifecycle & Ownership Transfer

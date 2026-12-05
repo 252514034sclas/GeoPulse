@@ -163,9 +163,13 @@ class Screen7Activity : ComponentActivity() {
                             Button(
                                 onClick = {
                                     showLogoutDialog = false
-                                    com.geopulse.app.network.UserSession.clearSession(this@Screen7Activity)
-                                    startActivity(Intent(this@Screen7Activity, LoginActivity::class.java))
-                                    finish()
+                                    GeoPulseFirebaseMessagingService.unregisterDeviceWithBackend(
+                                        this@Screen7Activity
+                                    ) {
+                                        com.geopulse.app.network.UserSession.clearSession(this@Screen7Activity)
+                                        startActivity(Intent(this@Screen7Activity, LoginActivity::class.java))
+                                        finish()
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
@@ -377,7 +381,8 @@ fun FullGisMapTab(
     var isDrawingMode by remember { mutableStateOf(false) }
     val drawnGeoPoints = remember { mutableStateListOf<LatLng>() }
     var isSubmitting by remember { mutableStateOf(false) }
-    var statusNotice by remember { mutableStateOf<String?>("Interactive MapLibre GIS loaded. Tap 'Interactive Boundary' to trace GPS parcel coordinates.") }
+    var landValidation by remember { mutableStateOf<com.geopulse.app.network.LandValidationResponseDto?>(null) }
+    var statusNotice by remember { mutableStateOf<String?>("Tap 'Trace Boundary' to mark your field border on the map.") }
     val coroutineScope = rememberCoroutineScope()
     val repository = remember { GeoPulseRepository() }
 
@@ -643,8 +648,9 @@ fun FullGisMapTab(
                                         OutlinedButton(
                                             onClick = {
                                                 if (drawnGeoPoints.isNotEmpty()) drawnGeoPoints.removeAt(drawnGeoPoints.size - 1)
+                                                landValidation = null
                                             },
-                                            enabled = drawnGeoPoints.isNotEmpty(),
+                                            enabled = drawnGeoPoints.isNotEmpty() && !isSubmitting,
                                             modifier = Modifier.weight(1f).height(38.dp),
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
@@ -652,8 +658,11 @@ fun FullGisMapTab(
                                         }
 
                                         OutlinedButton(
-                                            onClick = { drawnGeoPoints.clear() },
-                                            enabled = drawnGeoPoints.isNotEmpty(),
+                                            onClick = {
+                                                drawnGeoPoints.clear()
+                                                landValidation = null
+                                            },
+                                            enabled = drawnGeoPoints.isNotEmpty() && !isSubmitting,
                                             modifier = Modifier.weight(1f).height(38.dp),
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
@@ -665,94 +674,76 @@ fun FullGisMapTab(
                                                 if (drawnGeoPoints.size >= 3) {
                                                     coroutineScope.launch {
                                                         isSubmitting = true
-                                                        statusNotice = "Computing geodesic area and Sentinel-2 indices..."
+                                                        statusNotice = "Checking satellite imagery and land maps to verify farmland..."
                                                         val wkt = GeospatialMath.latLngListToWkt(drawnGeoPoints.toList())
+                                                        val validation = repository.validateLandPolygon(wkt, liveArea.areaAcres)
+                                                        landValidation = validation
 
-                                                        val newField = repository.createDrawnField(
+                                                        if (!validation.isAgriculturalValid) {
+                                                            statusNotice = validation.farmerMessage
+                                                            isSubmitting = false
+                                                            return@launch
+                                                        }
+
+                                                        when (val outcome = repository.createValidatedDrawnField(
                                                             name = "My Parcel ${zones.size + 1}",
-                                                            cropType = "Corn (Dent)",
+                                                            cropType = "Paddy (Rice)",
                                                             boundaryWkt = wkt
-                                                        )
+                                                        )) {
+                                                            is com.geopulse.app.network.FieldCreateOutcome.ValidationRejected -> {
+                                                                landValidation = outcome.validation
+                                                                statusNotice = outcome.validation.farmerMessage
+                                                                isSubmitting = false
+                                                                return@launch
+                                                            }
+                                                            is com.geopulse.app.network.FieldCreateOutcome.Error -> {
+                                                                statusNotice = outcome.message
+                                                                isSubmitting = false
+                                                                return@launch
+                                                            }
+                                                            is com.geopulse.app.network.FieldCreateOutcome.Success -> {
+                                                                val newField = outcome.field
+                                                                val finalAcres = newField.areaAcres
+                                                                val finalHa = finalAcres / 2.47105
+                                                                val fieldId = newField.id
+                                                                com.geopulse.app.network.UserSession.setSelectedFieldId(context, newField.id)
+                                                                val irri = repository.getIrrigationRecommendation(newField.id)
+                                                                val sow = repository.getSowingRecommendation(newField.id)
 
-                                                        val finalAcres = newField?.areaAcres ?: liveArea.areaAcres.coerceAtLeast(10.0)
-                                                        val finalHa = finalAcres / 2.47105
-                                                        val fieldId = newField?.id ?: 0
-                                                        val irri = if (newField != null) {
-                                                            com.geopulse.app.network.UserSession.setSelectedFieldId(context, newField.id)
-                                                            repository.getIrrigationRecommendation(newField.id)
-                                                        } else {
-                                                            com.geopulse.app.network.IrrigationDto(
-                                                                fieldAreaHa = finalHa,
-                                                                fieldAreaAcres = finalAcres,
-                                                                crop = "Corn (Dent)",
-                                                                growthStage = "Vegetative",
-                                                                dailyCropWaterDemandMm = 5.4,
-                                                                currentMoisturePct = 70.0,
-                                                                irrigationRecommendation = "SAFE TO WATER",
-                                                                actionExplanation = "Calculated from boundary geometry.",
-                                                                recommendedTiming = "Tomorrow 6:00 AM - 8:30 AM",
-                                                                recommendedDepthMm = 15.0,
-                                                                totalWaterVolumeLitres = (15.0 * finalHa * 10000.0).toLong(),
-                                                                totalWaterVolumeM3 = (15.0 * finalHa * 10.0),
-                                                                confidence = "High"
-                                                            )
+                                                                val createdZone = GisZone(
+                                                                    id = "$fieldId",
+                                                                    name = newField.name,
+                                                                    acreage = "${String.format(java.util.Locale.US, "%.1f", finalAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", finalHa)} ha)",
+                                                                    hectares = finalHa,
+                                                                    crop = newField.cropType,
+                                                                    cropHealth = "Verified farmland · Pending next pass",
+                                                                    moisture = "Synced",
+                                                                    status = "Registered",
+                                                                    offsetFraction = Offset(0.5f, 0.5f),
+                                                                    polygonPoints = emptyList(),
+                                                                    geoPoints = drawnGeoPoints.toList(),
+                                                                    irrigationVerdict = irri.irrigationRecommendation,
+                                                                    irrigationDepthMm = irri.recommendedDepthMm,
+                                                                    irrigationVolumeLitres = (irri.recommendedDepthMm * finalHa * 10000.0).toLong(),
+                                                                    irrigationVolumeM3 = (irri.recommendedDepthMm * finalHa * 10.0),
+                                                                    seedVariety = sow.recommendedVariety,
+                                                                    seedRateKgHa = sow.seedRatePerHaKg,
+                                                                    totalSeedKg = kotlin.math.round(sow.seedRatePerHaKg * finalHa * 10.0) / 10.0,
+                                                                    approxBags = "${kotlin.math.ceil((sow.seedRatePerHaKg * finalHa) / 25.0).toInt()} bags (25kg)",
+                                                                    spraySafe = false,
+                                                                    sprayExplanation = "Open Weather for live spray window",
+                                                                    source = "Verified Farmland Boundary"
+                                                                )
+
+                                                                zones.add(createdZone)
+                                                                selectedZone = createdZone
+                                                                drawnGeoPoints.clear()
+                                                                landValidation = null
+                                                                isDrawingMode = false
+                                                                isSubmitting = false
+                                                                statusNotice = "Farmland verified and registered!"
+                                                            }
                                                         }
-                                                        val sow = if (newField != null) {
-                                                            repository.getSowingRecommendation(newField.id)
-                                                        } else {
-                                                            com.geopulse.app.network.SowingDto(
-                                                                cropName = "Corn (Dent)",
-                                                                fieldAreaHa = finalHa,
-                                                                fieldAreaAcres = finalAcres,
-                                                                recommendedVariety = "DKC 9108 (Bio-Seed)",
-                                                                season = "Kharif",
-                                                                duration = "105-115 Days",
-                                                                soilSuitability = "Loam",
-                                                                recommendedSowingWindow = "June 15 - July 15",
-                                                                soilPreparationSteps = "1 deep disc ploughing followed by 2 harrowings.",
-                                                                seedRatePerHaKg = 20.0,
-                                                                seedRatePerAcreKg = 8.1,
-                                                                totalSeedRequiredKg = kotlin.math.round(20.0 * finalHa * 10.0) / 10.0,
-                                                                approxBagsNeeded = "${kotlin.math.ceil((20.0 * finalHa) / 25.0).toInt()} bags (25kg)",
-                                                                plantingGeometry = "60 cm x 20 cm",
-                                                                sowingDepth = "3 - 5 cm",
-                                                                expectedYieldRange = "28-34 Q/ha",
-                                                                totalWaterRequirement = "550 mm",
-                                                                authoritativeSource = "Regional Package of Practices"
-                                                            )
-                                                        }
-
-                                                        val createdZone = GisZone(
-                                                            id = "$fieldId",
-                                                            name = newField?.name ?: "My Parcel ${zones.size + 1}",
-                                                            acreage = "${String.format(java.util.Locale.US, "%.1f", finalAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", finalHa)} ha)",
-                                                            hectares = finalHa,
-                                                            crop = newField?.cropType ?: "Corn (Dent)",
-                                                            cropHealth = "Pending satellite pass",
-                                                            moisture = "Pending weather sync",
-                                                            status = "Registered",
-                                                            offsetFraction = Offset(0.5f, 0.5f),
-                                                            polygonPoints = emptyList(),
-                                                            geoPoints = drawnGeoPoints.toList(),
-                                                            irrigationVerdict = irri.irrigationRecommendation,
-                                                            irrigationDepthMm = irri.recommendedDepthMm,
-                                                            irrigationVolumeLitres = (irri.recommendedDepthMm * finalHa * 10000.0).toLong(),
-                                                            irrigationVolumeM3 = (irri.recommendedDepthMm * finalHa * 10.0),
-                                                            seedVariety = sow.recommendedVariety,
-                                                            seedRateKgHa = sow.seedRatePerHaKg,
-                                                            totalSeedKg = kotlin.math.round(sow.seedRatePerHaKg * finalHa * 10.0) / 10.0,
-                                                            approxBags = "${kotlin.math.ceil((sow.seedRatePerHaKg * finalHa) / 25.0).toInt()} bags (25kg)",
-                                                            spraySafe = false,
-                                                            sprayExplanation = "Open Weather for live spray window",
-                                                            source = "Farmer Drawn Boundary · MapLibre Geodesic Engine"
-                                                        )
-
-                                                        zones.add(createdZone)
-                                                        selectedZone = createdZone
-                                                        drawnGeoPoints.clear()
-                                                        isDrawingMode = false
-                                                        isSubmitting = false
-                                                        statusNotice = "Field registered! Physical water volume & seeds calculated for your land."
                                                     }
                                                 }
                                             },
@@ -761,7 +752,44 @@ fun FullGisMapTab(
                                             shape = RoundedCornerShape(8.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = PineDark)
                                         ) {
-                                            Text(if (isSubmitting) "Saving..." else "Save & Analyze", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text(if (isSubmitting) "Checking Land..." else "Verify & Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    landValidation?.let { valRes ->
+                                        val isBlocked = !valRes.isAgriculturalValid
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isBlocked) Color(0xFFFFF3E0) else Color(0xFFE8F5E9),
+                                            border = BorderStroke(1.dp, if (isBlocked) Color(0xFFD32F2F) else EmeraldPrimary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    text = valRes.title,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    color = if (isBlocked) Color(0xFFB71C1C) else PineDark
+                                                )
+                                                Text(
+                                                    text = valRes.farmerMessage,
+                                                    fontSize = 11.5.sp,
+                                                    color = PineDark
+                                                )
+                                                Text(
+                                                    text = "Cropland: ${valRes.croplandPct.toInt()}% · Built-up: ${valRes.builtUpPct.toInt()}% · Buildings: ${valRes.buildingCount}",
+                                                    fontSize = 10.5.sp,
+                                                    color = PineDark.copy(alpha = 0.75f)
+                                                )
+                                                if (valRes.retryRecommended) {
+                                                    Text(
+                                                        text = valRes.recommendedAction,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFF8D4E00)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

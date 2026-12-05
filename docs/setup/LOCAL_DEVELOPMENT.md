@@ -80,18 +80,14 @@ The Android app must reach your backend server at port `8000`:
 
 ---
 
-## 5. Step 4: Test Farmer Accounts for Demonstration
+## 5. Step 4: Creating a Local Test Account
 
-The local development database includes pre-configured demo farmers with real agricultural parcel coordinates in Tamil Nadu:
+A fresh SQLite database starts empty (no hardcoded default users or dummy farm parcels are injected into production code).
 
-| Farmer Name | Email | Password | Farm Name / Crop / Location |
-|---|---|---|---|
-| **Murugan Palanisamy** | `farmer_97aa1a0a@geopulse.com` | `SecurePass123!` | Cauvery Delta Agri (Basmati Paddy, 143.3ac) · Thiruverkadu |
-| **Farmer Alpha** | `farmer_alpha_583b60bd@geopulse.com` | `SecurePass123!` | Thanjavur Parcel (Paddy, 150.1ac) · Thanjavur |
-| **Farmer Beta** | `farmer_beta_fc33942c@geopulse.com` | `SecurePass123!` | Tiruppur Parcel (Bt Cotton, 149.9ac) · Coimbatore |
-
-> [!TIP]
-> You can also create a new farmer account at any time using the in-app **Register** screen.
+Create a test farmer account in seconds using either:
+1. **The Android App:** Tap **Create Account** on the welcome screen, then draw a test field parcel on the MapLibre GIS map.
+2. **Swagger API UI:** Open [http://localhost:8000/docs](http://localhost:8000/docs) and invoke `POST /api/v1/auth/register`.
+3. **API Smoke Suite:** Run `python test_api.py` inside `backend/` to dynamically register a test user, draw a parcel, and exercise all 24 domain flows end-to-end.
 
 ---
 

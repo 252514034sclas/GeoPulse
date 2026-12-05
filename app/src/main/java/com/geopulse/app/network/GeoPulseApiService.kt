@@ -15,6 +15,9 @@ interface GeoPulseApiService {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequestDto): Response<AuthResponseDto>
 
+    @POST("api/v1/auth/forgot-password")
+    suspend fun forgotPassword(@Body request: ForgotPasswordRequestDto): Response<ForgotPasswordResponseDto>
+
     @GET("api/v1/auth/me")
     suspend fun getCurrentUser(): Response<UserDto>
 
@@ -32,6 +35,16 @@ interface GeoPulseApiService {
     @GET("api/v1/fields/geojson")
     suspend fun getFieldsGeoJson(): Response<GeoJsonFeatureCollectionDto>
 
+
+    @POST("api/v1/fields/validate-land")
+    suspend fun validateLand(
+        @Body request: LandValidationRequestDto
+    ): Response<LandValidationResponseDto>
+
+    @POST("api/v1/fields/{field_id}/validate-land")
+    suspend fun revalidateFieldLand(
+        @Path("field_id") fieldId: Int
+    ): Response<LandValidationResponseDto>
 
     @POST("api/v1/fields/draw")
     suspend fun createDrawnField(
@@ -100,6 +113,11 @@ interface GeoPulseApiService {
     @GET("api/v1/budget/summary")
     suspend fun getBudgetSummary(): Response<BudgetSummaryDto>
 
+    @POST("api/v1/fertilizer/calculate")
+    suspend fun calculateFertilizer(
+        @Body request: FertilizerCalcRequestDto
+    ): Response<FertilizerCalcDto>
+
     // -------------------------------------------------------------
     // Intelligent Notification & Device Registration Endpoints
     // -------------------------------------------------------------
@@ -152,4 +170,39 @@ interface GeoPulseApiService {
     suspend fun getFieldIntelligence(
         @Path("field_id") fieldId: Int
     ): Response<FieldIntelligenceDto>
+
+    @GET("api/v1/knowledge/crop-advisory")
+    suspend fun getCropAdvisory(
+        @Query("crop") crop: String,
+        @Query("growth_stage") growthStage: String? = null
+    ): Response<CropAdvisoryDto>
+
+    @POST("api/v1/fields/{field_id}/observations")
+    suspend fun submitObservation(
+        @Path("field_id") fieldId: Int,
+        @Body request: FarmerObservationRequestDto
+    ): Response<FarmerObservationDto>
+
+    @GET("api/v1/fields/{field_id}/observations")
+    suspend fun getObservations(
+        @Path("field_id") fieldId: Int
+    ): Response<List<FarmerObservationDto>>
+
+    @GET("api/v1/intelligence/unified/{field_id}")
+    suspend fun getUnifiedFieldIntelligence(
+        @Path("field_id") fieldId: Int,
+        @Query("question") question: String? = null,
+        @Query("language") language: String = "en"
+    ): Response<UnifiedFieldAdvisoryDto>
+
+    @POST("api/v1/intelligence/agronomist-ask")
+    suspend fun askAgronomist(
+        @Body request: AgronomistAskRequestDto
+    ): Response<UnifiedFieldAdvisoryDto>
+
+    @GET("api/v1/intelligence/market-guidance")
+    suspend fun getMarketGuidance(
+        @Query("commodity") commodity: String? = "Paddy",
+        @Query("field_id") fieldId: Int? = null
+    ): Response<MarketGuidanceDto>
 }

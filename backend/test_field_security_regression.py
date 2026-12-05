@@ -37,11 +37,18 @@ class TestFieldSecurityRegression(unittest.TestCase):
                 crop_type="Corn (Dent)",
                 area_acres=12.5,
                 soil_type="Loam",
-                latitude=13.0827,
-                longitude=80.2707,
-                boundary="POLYGON ((80.27 13.08, 80.28 13.08, 80.28 13.09, 80.27 13.09, 80.27 13.08))"
+                latitude=10.8155,
+                longitude=79.1645,
+                boundary="POLYGON ((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))",
+                land_validation_status="AGRICULTURAL",
+                land_validation_confidence="HIGH",
             )
             cls.db.add(f1)
+            cls.db.commit()
+            cls.db.refresh(f1)
+        elif f1.land_validation_status != "AGRICULTURAL":
+            f1.land_validation_status = "AGRICULTURAL"
+            f1.land_validation_confidence = "HIGH"
             cls.db.commit()
             cls.db.refresh(f1)
         cls.field1 = f1
@@ -179,6 +186,18 @@ class TestFieldSecurityRegression(unittest.TestCase):
         data = res.json()
         self.assertEqual(data["name"], "Alpha North Parcel")
         self.assertEqual(data["user_id"], self.user1.id)
+
+    def test_authorized_user_can_update_sowing_date_and_status(self):
+        """Verify PUT /api/v1/fields/{id} supports updating sowing_date and status safely."""
+        res = self.client.put(
+            f"/api/v1/fields/{self.field1.id}",
+            json={"sowing_date": "2026-11-10", "status": "Active"},
+            headers=self.headers1,
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["sowing_date"], "2026-11-10")
+        self.assertEqual(data["status"], "Active")
 
 if __name__ == "__main__":
     unittest.main()

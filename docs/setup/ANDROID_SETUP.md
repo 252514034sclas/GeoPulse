@@ -4,8 +4,8 @@
 **Platform:** Android (Kotlin & Jetpack Compose)  
 **Min SDK:** 26 (Android 8.0 Oreo)  
 **Target SDK:** 37 (Android 16)  
-**Compile SDK:** 35  
-**Build Tool:** Gradle 8.9 with Android Gradle Plugin (AGP) 8.7.0  
+**Compile SDK:** 37  
+**Build Tool:** Gradle Wrapper 9.8.0 with Android Gradle Plugin (AGP) 9.4.1 & Kotlin 2.2.10  
 **Supported OS:** Windows, macOS, Linux  
 
 ---
@@ -16,10 +16,9 @@ Ensure you have the following installed on your development workstation:
 
 | Tool | Version / Specification | Notes |
 |---|---|---|
-| **Android Studio** | Ladybug (2024.2.1+) or Koala | [developer.android.com/studio](https://developer.android.com/studio) |
-| **Java JDK** | JDK 17 (Java 17) | OpenJDK 17 or Android Studio's bundled JetBrains Runtime (`jbr`) |
-| **Android SDK Platform** | API 35 (VanillaIceCream) | Installed via Android Studio SDK Manager |
-| **Build-Tools** | 35.0.0 | Installed via SDK Manager -> SDK Tools |
+| **Android Studio** | Compatible Android Studio release | [developer.android.com/studio](https://developer.android.com/studio) |
+| **Java JDK** | JDK 17+ | OpenJDK 17 or Android Studio's bundled JetBrains Runtime (`jbr`) |
+| **Android SDK Platform** | API 37 | Installed via Android Studio SDK Manager |
 | **Platform-Tools** | Latest (`adb`, `fastboot`) | Installed via SDK Manager -> SDK Tools |
 
 ---
