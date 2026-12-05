@@ -135,9 +135,15 @@ Create a focused branch from the latest `main`:
 Before opening a pull request, run the offline suites relevant to your changes:
 
 ```bash
-# Backend bytecode & CI offline tests (from backend/)
+# Backend bytecode & CI 14-module offline suite (from backend/)
 python -m compileall -q .
-python -m unittest test_data_integrity_security.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py
+python -m unittest test_data_integrity_security.py test_unified_ai_intelligence.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py test_land_validation.py
+```
+
+```bash
+# Optional: Seed a local zero-credential SQLite sandbox farm (Paddy + Cotton + sample observations)
+cd backend
+python scripts/seed_contributor_sandbox.py
 ```
 
 ```bash

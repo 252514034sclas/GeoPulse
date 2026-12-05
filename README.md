@@ -26,7 +26,26 @@ Climate variability, unseasonal wind squalls, and declining groundwater make dai
 - **Zero-fabrication contract:** Satellite indices (`NDVI`, `NDMI`), weather models, mandi feeds, and export geometry explicitly separate `OBSERVED`, `DERIVED`, `ESTIMATED`, and `UNAVAILABLE` states instead of falling back to invented values.
 - **Dual-source STAC + raster processing:** Queries ESA Sentinel-2 L2A (Microsoft Planetary Computer) and ISRO NRSC Bhoonidhi catalogs with memory-mapped COG/GeoTIFF polygon windowing (`shapely`, `tifffile`, `pyproj`, `numpy`).
 - **Agronomic physics engine:** Implements Penman-Monteith FAO-56 root-zone depletion, crop coefficients ($K_c$), Growing Degree Days (GDD), and Stull (2011) psychrometric $\Delta T$ spray windows.
-- **No paid accounts required to start:** Keyless Open-Meteo weather, local SQLite storage, simulated FCM mode, and 125 offline-safe CI tests run cleanly after cloning.
+- **No paid accounts required to start:** Keyless Open-Meteo weather, local SQLite storage, simulated FCM mode, and 145 offline CI backend tests run cleanly after cloning.
+
+### How Farmers Use GeoPulse
+
+1. **Draw & Validate Field Boundary:** Trace a parcel polygon over Street, Satellite, or Hybrid basemaps. GeoPulse checks ESA WorldCover, OSM building footprints, and Sentinel-2 NDVI/NDBI via `POST /api/v1/fields/validate-land` so buildings and residential plots are rejected before agronomy runs.
+2. **See Daily Priorities First:** View crop-stage watering needs (distinguishing lowland paddy bund standing water from upland drip/furrow schedules), spray weather holds, and fertilizer splits in English or Tamil.
+3. **Log Physical Field Checks:** Tap simple field check-ins (*standing water depth*, *soil feels dry/damp*, *recent rain*, *Soil Health Card N-P-K*) to refine model estimates immediately.
+4. **Act Safely:** Inspect crop greenness history, pest scouting + non-chemical IPM first steps, and local mandi reference guides.
+
+### Actual AI-Assisted vs. Deterministic Logic
+
+GeoPulse does **not** use a generative LLM or black-box neural network to invent farm advice:
+
+| Subsystem | Underlying Method | Deterministic or AI? |
+|---|---|---|
+| **Watering & Crop Water Use** | Penman-Monteith FAO-56 $K_c \times ET_0$, NRCS effective rainfall, soil AWC depletion, paddy stage rules | Deterministic physics & agronomy |
+| **Spray Drift & Heat Caution** | Stull (2011) wet-bulb psychrometric $\Delta T$, wind gusts, rain probability | Deterministic meteorological rules |
+| **Fertilizer Splits** | ICAR / TNAU basal + split rates adjusted for Soil Health Card N-P-K & soil texture | Deterministic rule engine |
+| **Land Suitability & Buildings** | Multi-criteria threshold check across ESA WorldCover 10m, OSM footprints, NDVI & NDBI | Deterministic geospatial gate |
+| **Natural-Language Field Summary** | `UnifiedIntelligenceService` deterministic topic router & citation composer over live field state | Template-driven structured synthesis (no external LLM) |
 
 ---
 
@@ -202,6 +221,17 @@ All checks below reflect directly observed runs in this workspace (see [docs/tes
 | **Live API Domain Check** | `python test_api.py` against local Uvicorn | **`24/24` domain checks passed** |
 | **Android JVM Unit Tests** | `./gradlew testDebugUnitTest` (6 suites) | **`34/34` passed** (`0` failures, `0` skipped) |
 | **Android Lint** | `./gradlew lintDebug` | **`0` errors** (`216` warnings) |
+
+---
+
+## Current Limitations
+
+- **Model Estimates vs. Field Sensors:** Soil moisture and irrigation quantities default to weather/soil balance estimates unless an IoT sensor reading or farmer observation is logged (`USER_REPORTED`).
+- **Cloud Occlusion on Optical Imagery:** Sentinel-2 L2A scenes cannot penetrate thick monsoon cloud cover; GeoPulse explicitly reports `UNAVAILABLE` / waiting for clear sky instead of substituting stale values.
+- **SAR Soil Moisture (`EOS-04`):** Bhoonidhi catalogue discovery works when credentials are supplied, while quantitative SAR soil moisture inversion remains `NOT_IMPLEMENTED`.
+- **Crop Advisory Coverage:** Structured stage/variety/IPM guides currently cover Maize/Corn, Soybean, Paddy/Rice, Wheat, Cotton, Groundnut, and Sugarcane; other crops show general scouting guidance and KVK helpline referral (`1800-180-1551`).
+- **Live Market Quotes & Password Reset Email:** Depend on optional `DATA_GOV_IN_API_KEY` and `SMTP_*` server credentials; when absent, endpoints report `UNAVAILABLE` / `DELIVERY_UNAVAILABLE` rather than faking results.
+- **Public Deployment & License:** No pre-built APK is currently hosted on GitHub Releases, `GeoPulse-Web` is maintained in its separate repo (pending public HTTPS hosting), and no `LICENSE` file has been selected yet.
 
 ---
 

@@ -1,0 +1,57 @@
+name: Agricultural Data or Agronomy Issue
+description: Report incorrect crop parameters (Kc, GDD, varieties, fertilizer, IPM), land-validation false positives, or weather/market data honesty issues
+title: "[Agri-Data]: "
+labels: ["agricultural-data", "agronomy"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping keep **GeoPulse** scientifically accurate and farmer-safe!
+        Please cite authoritative references (ICAR, TNAU Agritech Portal, FAO-56, KVK) whenever suggesting crop or pest adjustments.
+
+  - type: dropdown
+    id: domain
+    attributes:
+      label: Agricultural / GIS Domain
+      options:
+        - Irrigation & FAO-56 Crop Coefficients (Kc / Paddy Water Rules)
+        - Growing Degree Days (GDD) & Crop Growth Stages
+        - Fertilizer Splits & Soil Health Card Calibration
+        - Pest & Disease IPM / Safety Guidelines
+        - Land Suitability & Building Detection (False Positive / Negative)
+        - Weather Spray Safety (Wind / Delta T)
+        - Market / Mandi Data Integrity
+    validations:
+      required: true
+
+  - type: input
+    id: crop_region
+    attributes:
+      label: Crop, Variety & Region (if applicable)
+      placeholder: "e.g., Samba Paddy (BPT 5204), Cauvery Delta, Clay Loam"
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue_details
+    attributes:
+      label: Observed Discrepancy & Impact on Farmers
+      description: Explain what GeoPulse currently outputs vs. verified agronomic practice, and why it matters in the field.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: Authoritative Source / Verification Reference
+      placeholder: "e.g., TNAU Agritech Portal / ICAR-NRRI guideline / FAO Irrigation & Drainage Paper 56 Table 12"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: safety_check
+    attributes:
+      label: Contributor Verification Checklist
+      options:
+        - label: This report does not propose banned pesticides, fabricated measurements, or real user credentials.
+          required: true

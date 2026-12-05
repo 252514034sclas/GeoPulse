@@ -6,6 +6,7 @@ on:
       - main
       - 'feature/**'
       - 'chore/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
@@ -17,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -29,12 +30,14 @@ jobs:
       - name: Grant Execute Permission to Gradlew
         run: chmod +x gradlew
 
-      - name: Run Android Unit Tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Run Android Unit Tests & Lint
+        run: ./gradlew testDebugUnitTest lintDebug --no-daemon
 
-      - name: Upload Test Reports
+      - name: Upload Test & Lint Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-test-reports
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: android-quality-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
