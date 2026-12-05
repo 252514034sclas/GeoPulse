@@ -7,10 +7,11 @@ def utc_now() -> datetime:
 
 
 def utc_now_naive() -> datetime:
-    """Return naive UTC for legacy SQLite columns and timestamp strings.
+    """Return naive UTC for SQLAlchemy DateTime columns and timestamp strings.
 
-    SQLAlchemy DateTime columns and the existing API serializers expect the
-    same naive UTC values produced by the deprecated ``datetime.utcnow()``.
-    Strip tzinfo only at those persistence/serialization boundaries.
+    The models and the PostgreSQL migration use ``TIMESTAMP WITHOUT TIME
+    ZONE``; existing API serializers also expect the naive UTC values produced
+    by the deprecated ``datetime.utcnow()``. Strip tzinfo only at those
+    persistence/serialization boundaries.
     """
     return utc_now().replace(tzinfo=None)
