@@ -1,6 +1,6 @@
 from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from time_utils import utc_now_naive
 from database import Base
 
 class UserModel(Base):
@@ -15,7 +15,7 @@ class UserModel(Base):
     total_area_ha = Column(Float, default=0.0)
     preferred_language = Column(String, default="en")
     theme_preference = Column(String, default="SYSTEM")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now_naive)
 
     # Relationships
     fields = relationship("FieldModel", back_populates="owner", cascade="all, delete-orphan")
@@ -34,12 +34,12 @@ class FieldModel(Base):
     name = Column(String, index=True, nullable=False)
     crop_type = Column(String, default="Paddy (Rice)")
     area_acres = Column(Float, default=0.0)
-    sowing_date = Column(String, default=lambda: datetime.utcnow().strftime("%Y-%m-%d"))
+    sowing_date = Column(String, default=lambda: utc_now_naive().strftime("%Y-%m-%d"))
     status = Column(String, default="Monitored")  # "Healthy", "Needs Water", "Monitored"
     soil_type = Column(String, default="Loam")  # Loam, Clay Loam, Black Cotton, Sandy Loam, etc.
     latitude = Column(Float, default=0.0)
     longitude = Column(Float, default=0.0)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now_naive)
 
     # Spatial boundary stored as WKT (Well-Known Text) Polygon
     boundary = Column(Text, nullable=True)
@@ -86,7 +86,7 @@ class WeatherModel(Base):
     spray_advice = Column(String, default="Safe Spraying Window Open: Wind < 15 km/h, 0% rain probability.")
     status_message = Column(String, default="Clear and calm conditions. Ideal for morning field operations.")
     data_source = Column(String, default="High-Resolution Satellite Meteorological Grid")
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now_naive)
 
 
 class SoilMoistureModel(Base):
@@ -110,7 +110,7 @@ class AlertModel(Base):
     severity = Column(String, default="Medium")  # "Low", "Medium", "High"
     message = Column(String, nullable=False)
     category = Column(String, default="Weather")  # Weather, Moisture, Pest, Fertilizer
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=utc_now_naive)
     is_resolved = Column(Boolean, default=False)
 
     field = relationship("FieldModel", back_populates="alerts")
@@ -128,7 +128,7 @@ class AdvisoryTaskModel(Base):
     time_badge = Column(String, default="Today")
     priority = Column(String, default="High")  # Urgent, High, Medium, Low
     is_completed = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now_naive)
 
     user = relationship("UserModel", back_populates="tasks")
 
@@ -189,8 +189,8 @@ class DeviceTokenModel(Base):
     device_name = Column(String(128), nullable=True)  # e.g., "Pixel 10 Pro"
     app_version = Column(String(32), nullable=True)
     is_active = Column(Boolean, default=True, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now_naive)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     # Relationships
     user = relationship("UserModel", back_populates="devices")
@@ -213,8 +213,8 @@ class NotificationPreferenceModel(Base):
     crop_health_enabled = Column(Boolean, default=True)
     inspection_enabled = Column(Boolean, default=True)
     min_priority = Column(String(16), default="LOW")       # "LOW", "MEDIUM", "HIGH", "CRITICAL"
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now_naive)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     # Relationships
     user = relationship("UserModel", back_populates="notification_preferences")
@@ -243,7 +243,7 @@ class NotificationEventModel(Base):
     source_data_timestamp = Column(String(64), nullable=True)
     confidence = Column(String(32), default="High (90%)")
 
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=utc_now_naive, index=True)
     expires_at = Column(DateTime, nullable=True, index=True)
     is_read = Column(Boolean, default=False, index=True)
     read_at = Column(DateTime, nullable=True)
@@ -263,7 +263,7 @@ class NotificationDeliveryModel(Base):
     status = Column(String(32), default="sent", index=True)  # "sent", "simulated", "failed", "unregistered"
     fcm_message_id = Column(String(255), nullable=True)
     error_message = Column(Text, nullable=True)
-    sent_at = Column(DateTime, default=datetime.utcnow)
+    sent_at = Column(DateTime, default=utc_now_naive)
 
     # Relationships
     event = relationship("NotificationEventModel", back_populates="deliveries")

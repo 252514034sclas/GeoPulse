@@ -16,6 +16,7 @@ import unittest
 import sys
 import os
 from datetime import datetime, timezone, timedelta
+from time_utils import utc_now_naive
 from typing import Optional, Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -140,7 +141,7 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
             "is_cached": False,
             "is_model_forecast": True,
             "is_in_situ_observed": False,
-            "cached_at": (datetime.utcnow() - timedelta(hours=2)).isoformat()
+            "cached_at": (utc_now_naive() - timedelta(hours=2)).isoformat()
         }
         import unittest.mock as mock
         with mock.patch("httpx.Client.get", side_effect=Exception("Connection timeout")):
@@ -163,7 +164,7 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
             "is_cached": False,
             "is_model_forecast": True,
             "is_in_situ_observed": False,
-            "cached_at": (datetime.utcnow() - timedelta(hours=26)).isoformat()
+            "cached_at": (utc_now_naive() - timedelta(hours=26)).isoformat()
         }
         import unittest.mock as mock
         with mock.patch("httpx.Client.get", side_effect=Exception("Connection timeout")):
