@@ -1,6 +1,7 @@
 import time
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from time_utils import utc_now, utc_now_naive
 from typing import Dict, Any, List, Optional
 import httpx
 
@@ -25,7 +26,7 @@ class ProviderHealthMonitor:
         data_records_count: int = 1,
         details: Optional[str] = None
     ):
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = utc_now_naive().isoformat()
         freshness = cls.calculate_freshness_label(acquisition_timestamp or now_iso)
         cls._health_cache[provider_name] = {
             "provider_name": provider_name,
@@ -47,7 +48,7 @@ class ProviderHealthMonitor:
         error_message: str,
         retry_status: str = "FAILED"
     ):
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = utc_now_naive().isoformat()
         prev = cls._health_cache.get(provider_name, {})
         cls._health_cache[provider_name] = {
             "provider_name": provider_name,
@@ -87,10 +88,14 @@ class ProviderHealthMonitor:
     def calculate_freshness_label(timestamp_str: str) -> str:
         """Derive standard freshness label from ISO observation timestamp."""
         try:
-            # Handle timestamps with or without 'Z' or subseconds
-            clean_ts = timestamp_str.replace("Z", "").split(".")[0]
+            # Accept naive UTC, explicit offsets, 'Z', and fractional seconds.
+            clean_ts = timestamp_str.strip()
+            if clean_ts.endswith("Z"):
+                clean_ts = clean_ts[:-1] + "+00:00"
             dt = datetime.fromisoformat(clean_ts)
-            delta_seconds = (datetime.utcnow() - dt).total_seconds()
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            delta_seconds = (utc_now() - dt).total_seconds()
             if delta_seconds < 0:
                 return "Forecast"
             elif delta_seconds < 300:  # < 5 minutes
@@ -152,7 +157,7 @@ class ProviderHealthMonitor:
                 if resp.status_code == 200:
                     cls.record_success(
                         provider_name="Copernicus Sentinel-2 Level-2A STAC (ESA)",
-                        acquisition_timestamp=datetime.utcnow().isoformat(),
+                        acquisition_timestamp=utc_now_naive().isoformat(),
                         response_time_ms=duration_ms,
                         data_records_count=1,
                         details="Sentinel-2 L2A STAC collection catalog online and accessible."
@@ -182,7 +187,7 @@ class ProviderHealthMonitor:
                 if resp.status_code == 200:
                     cls.record_success(
                         provider_name="NASA POWER Agroclimatology",
-                        acquisition_timestamp=datetime.utcnow().isoformat(),
+                        acquisition_timestamp=utc_now_naive().isoformat(),
                         response_time_ms=duration_ms,
                         data_records_count=1,
                         details="NASA POWER API service online."
@@ -215,7 +220,7 @@ class ProviderHealthMonitor:
                 if collections:
                     cls.record_success(
                         provider_name="ISRO / NRSC Bhoonidhi Indian Earth Observation",
-                        acquisition_timestamp=datetime.utcnow().isoformat(),
+                        acquisition_timestamp=utc_now_naive().isoformat(),
                         response_time_ms=duration_ms,
                         data_records_count=len(collections),
                         details=f"Authenticated; {len(collections)} live Bhoonidhi collections verified.",
@@ -243,7 +248,7 @@ class ProviderHealthMonitor:
             if live_records:
                 cls.record_success(
                     provider_name="AGMARKNET / data.gov.in Mandi Market Registry",
-                    acquisition_timestamp=datetime.utcnow().isoformat(),
+                    acquisition_timestamp=utc_now_naive().isoformat(),
                     response_time_ms=duration_ms,
                     data_records_count=len(live_records),
                     details=f"{len(live_records)} live APMC price records retrieved from data.gov.in.",
@@ -274,7 +279,7 @@ class ProviderHealthMonitor:
 
         return {
             "status": overall_status,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now_naive().isoformat(),
             "total_providers_monitored": len(providers),
             "healthy_providers_count": healthy_count,
             "degraded_providers_count": degraded_count,
