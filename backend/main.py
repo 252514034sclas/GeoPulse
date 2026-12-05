@@ -2,6 +2,7 @@ from fastapi import FastAPI, Depends, HTTPException, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
+from time_utils import utc_now_naive
 import hmac
 import json
 import os
@@ -151,7 +152,7 @@ def health_check():
     return {
         "status": "healthy",
         "version": "2.0.0",
-        "timestamp": datetime.utcnow().isoformat()
+        "timestamp": utc_now_naive().isoformat()
     }
 
 
@@ -367,7 +368,7 @@ def get_dashboard(
     spray_safe = weather.spray_safe if weather else True
 
     dynamic_alerts = []
-    now_utc = datetime.utcnow()
+    now_utc = utc_now_naive()
     if fields:
         if weather and weather.wind_speed_kmh > 15.0:
             dynamic_alerts.append({
@@ -442,7 +443,7 @@ def create_field(
         crop_type=field_in.crop_type,
         soil_type=field_in.soil_type or "Loam",
         area_acres=field_in.area_acres,
-        sowing_date=field_in.sowing_date or datetime.utcnow().strftime("%Y-%m-%d"),
+        sowing_date=field_in.sowing_date or utc_now_naive().strftime("%Y-%m-%d"),
         status="Healthy",
         latitude=field_in.latitude,
         longitude=field_in.longitude,
@@ -543,7 +544,7 @@ def update_field(
     if updates.boundary is not None:
         field.boundary = updates.boundary
 
-    field.updated_at = datetime.utcnow()
+    field.updated_at = utc_now_naive()
     db.commit()
     db.refresh(field)
     return field
@@ -658,7 +659,7 @@ def get_field_satellite_health(
         record = models.SatelliteRecordModel(field_id=field_id)
         db.add(record)
 
-    record.recorded_date = acq_date or datetime.utcnow().strftime("%Y-%m-%d")
+    record.recorded_date = acq_date or utc_now_naive().strftime("%Y-%m-%d")
     record.ndvi_value = ndvi
     record.ndwi_value = ndwi
     record.chlorophyll_spad = info["chlorophyll_spad"]
@@ -747,7 +748,7 @@ def get_field_satellite_moisture(
     moisture.status = st
     moisture.watering_advice = adv
     moisture.data_source = "Open-Meteo NWP Root-Zone Soil Water Model (FAO-56 AWC)"
-    moisture.recorded_at = datetime.utcnow().isoformat()
+    moisture.recorded_at = utc_now_naive().isoformat()
     db.commit()
     db.refresh(moisture)
     return moisture
@@ -927,7 +928,7 @@ def get_current_weather(
     observation_label = "Cached observation" if live_weather.get("is_cached") else "Live model observation"
     weather_db.status_message = f"{observation_label} for {loc_name}: {temp_val}°C, Wind {wind_val} km/h (Gusts {gusts_val} km/h), Humidity {humid_val}%."
     weather_db.data_source = live_weather.get("attribution") or "Open-Meteo High-Resolution NWP"
-    weather_db.updated_at = datetime.utcnow()
+    weather_db.updated_at = utc_now_naive()
     db.commit()
     db.refresh(weather_db)
 
@@ -1213,7 +1214,7 @@ def add_expense(
         category=expense_in.category,
         amount=expense_in.amount,
         notes=expense_in.notes,
-        expense_date=expense_in.expense_date or datetime.utcnow().strftime("%Y-%m-%d")
+        expense_date=expense_in.expense_date or utc_now_naive().strftime("%Y-%m-%d")
     )
     db.add(new_expense)
     db.commit()
@@ -1246,7 +1247,7 @@ def create_drawn_field(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid geospatial polygon: {str(e)}")
 
-    actual_sowing = sowing_date if isinstance(sowing_date, str) else datetime.utcnow().strftime("%Y-%m-%d")
+    actual_sowing = sowing_date if isinstance(sowing_date, str) else utc_now_naive().strftime("%Y-%m-%d")
     actual_crop = crop_type if isinstance(crop_type, str) else "Paddy (Rice)"
     actual_soil = soil_type if isinstance(soil_type, str) else "Loam"
 
@@ -1294,7 +1295,7 @@ def get_field_irrigation_recommendation(
     if not actual_stage and field.sowing_date:
         try:
             sown = datetime.strptime(field.sowing_date[:10], "%Y-%m-%d")
-            das = (datetime.utcnow() - sown).days
+            das = (utc_now_naive() - sown).days
             if das < 20:
                 actual_stage = "initial"
             elif das < 50:
@@ -1680,7 +1681,7 @@ def download_and_process_bhoonidhi_product(
         mean_ndmi = ndmi_info.get("mean")
 
         sat_record = models.SatelliteRecordModel(field_id=field_id)
-        acq_date = meta.get("acquisition_date") or datetime.utcnow().strftime("%Y-%m-%d")
+        acq_date = meta.get("acquisition_date") or utc_now_naive().strftime("%Y-%m-%d")
         sat_record.recorded_date = str(acq_date)[:10]
         sat_record.ndvi_value = mean_ndvi
         sat_record.ndwi_value = mean_ndmi
@@ -1839,7 +1840,7 @@ def register_device_token(
         existing_device.device_name = request.device_name or existing_device.device_name
         existing_device.app_version = request.app_version or existing_device.app_version
         existing_device.is_active = True
-        existing_device.updated_at = datetime.utcnow()
+        existing_device.updated_at = utc_now_naive()
         db.commit()
         db.refresh(existing_device)
         return schemas.DeviceRegisterResponse(
@@ -1857,8 +1858,8 @@ def register_device_token(
         device_name=request.device_name or "Android Device",
         app_version=request.app_version or "1.0.0",
         is_active=True,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow()
+        created_at=utc_now_naive(),
+        updated_at=utc_now_naive()
     )
     db.add(new_device)
     db.commit()
@@ -1891,7 +1892,7 @@ def unregister_device_token(
         return {"status": "not_found", "message": "Device token not associated with current user."}
 
     device.is_active = False
-    device.updated_at = datetime.utcnow()
+    device.updated_at = utc_now_naive()
     db.commit()
 
     return {"status": "deactivated", "message": "Device token deactivated successfully."}
@@ -1924,7 +1925,7 @@ def update_notification_preferences(
         if value is not None:
             setattr(pref, field, value)
 
-    pref.updated_at = datetime.utcnow()
+    pref.updated_at = utc_now_naive()
     db.commit()
     db.refresh(pref)
     return pref
@@ -2022,7 +2023,7 @@ def mark_all_notifications_as_read(
     """
     Mark all unread notifications for current farmer as read.
     """
-    now = datetime.utcnow()
+    now = utc_now_naive()
     updated_count = db.query(models.NotificationEventModel).filter(
         models.NotificationEventModel.user_id == user.id,
         models.NotificationEventModel.is_read == False
@@ -2177,7 +2178,7 @@ def mark_notification_as_read(
         raise HTTPException(status_code=403, detail="Access denied: Cannot update another farmer's notification.")
 
     ev.is_read = True
-    ev.read_at = datetime.utcnow()
+    ev.read_at = utc_now_naive()
     db.commit()
 
     return {"status": "success", "id": ev.id, "is_read": True}
