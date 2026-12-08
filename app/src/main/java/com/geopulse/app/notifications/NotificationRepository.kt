@@ -64,9 +64,46 @@ object NotificationRepository {
     private const val KEY_READ_IDS = "read_notification_ids"
 
     private val liveNotifications = mutableListOf<GeoNotification>()
+    private var activeUserId: Int? = null
 
-    fun addNotification(notification: GeoNotification) {
+    /**
+     * Pure helper verifying whether cached notifications belong to the authenticated account.
+     * Returns an empty list if unauthenticated or if cached owner differs from active user.
+     */
+    fun scopeNotificationsForUser(
+        items: List<GeoNotification>,
+        cachedOwnerUserId: Int?,
+        activeSessionUserId: Int,
+        isLoggedIn: Boolean
+    ): List<GeoNotification> {
+        if (!isLoggedIn || activeSessionUserId <= 0) return emptyList()
+        if (cachedOwnerUserId != null && cachedOwnerUserId != activeSessionUserId) return emptyList()
+        return items
+    }
+
+    fun readIdsKeyForUser(userId: Int): String =
+        if (userId > 0) "${KEY_READ_IDS}_$userId" else KEY_READ_IDS
+
+    fun bindToUser(context: Context, userId: Int) {
         synchronized(liveNotifications) {
+            if (activeUserId != null && activeUserId != userId) {
+                liveNotifications.clear()
+            }
+            activeUserId = if (userId > 0) userId else null
+        }
+        if (userId <= 0) {
+            clearLocalData(context)
+        }
+    }
+
+    fun addNotification(notification: GeoNotification, ownerUserId: Int? = null) {
+        synchronized(liveNotifications) {
+            if (ownerUserId != null && ownerUserId > 0 && activeUserId != null && activeUserId != ownerUserId) {
+                return
+            }
+            if (ownerUserId != null && ownerUserId > 0 && activeUserId == null) {
+                activeUserId = ownerUserId
+            }
             val idx = liveNotifications.indexOfFirst { it.id == notification.id }
             if (idx >= 0) {
                 liveNotifications[idx] = notification
@@ -81,13 +118,27 @@ object NotificationRepository {
     }
 
     fun getReadIds(context: Context): Set<String> {
-        return getPrefs(context).getStringSet(KEY_READ_IDS, emptySet()) ?: emptySet()
+        val uid = UserSession.getUserId(context)
+        return getPrefs(context).getStringSet(readIdsKeyForUser(uid), emptySet()) ?: emptySet()
     }
 
     fun getNotifications(context: Context): List<GeoNotification> {
+        val isLoggedIn = UserSession.isLoggedIn(context)
+        val uid = UserSession.getUserId(context)
         val readIds = getReadIds(context)
         synchronized(liveNotifications) {
-            return liveNotifications.map { notif ->
+            val scoped = scopeNotificationsForUser(
+                items = liveNotifications,
+                cachedOwnerUserId = activeUserId,
+                activeSessionUserId = uid,
+                isLoggedIn = isLoggedIn
+            )
+            if (scoped.isEmpty() && liveNotifications.isNotEmpty()) {
+                liveNotifications.clear()
+                activeUserId = null
+                return emptyList()
+            }
+            return scoped.map { notif ->
                 notif.copy(isRead = readIds.contains(notif.id) || notif.isRead)
             }
         }
@@ -95,8 +146,10 @@ object NotificationRepository {
 
     suspend fun syncWithBackend(context: Context): List<GeoNotification> = withContext(Dispatchers.IO) {
         val authToken = UserSession.getToken(context)
-        if (authToken.isNullOrEmpty()) {
-            return@withContext getNotifications(context)
+        val uid = UserSession.getUserId(context)
+        if (authToken.isNullOrEmpty() || uid <= 0) {
+            clearLocalData(context)
+            return@withContext emptyList()
         }
 
         try {
@@ -106,13 +159,17 @@ object NotificationRepository {
                 val lang = UserSession.getLanguage(context)
 
                 synchronized(liveNotifications) {
+                    if (activeUserId != null && activeUserId != uid) {
+                        liveNotifications.clear()
+                    }
+                    activeUserId = uid
                     val readIds = getReadIds(context)
-                    for (dto in dtoList) {
+                    val synced = dtoList.map { dto ->
                         val displayTitle = if (lang == "ta" && !dto.titleTa.isNullOrBlank()) dto.titleTa else dto.title
                         val displayMsg = if (lang == "ta" && !dto.messageTa.isNullOrBlank()) dto.messageTa else dto.message
                         val timeStr = dto.createdAt.take(16).replace("T", " ")
 
-                        val mapped = GeoNotification(
+                        GeoNotification(
                             id = dto.id.toString(),
                             title = displayTitle,
                             message = displayMsg,
@@ -128,13 +185,9 @@ object NotificationRepository {
                             reason = dto.reason,
                             confidence = dto.confidence
                         )
-                        val existingIndex = liveNotifications.indexOfFirst { it.id == mapped.id }
-                        if (existingIndex >= 0) {
-                            liveNotifications[existingIndex] = mapped
-                        } else {
-                            liveNotifications.add(mapped)
-                        }
                     }
+                    liveNotifications.clear()
+                    liveNotifications.addAll(synced)
                 }
             }
         } catch (e: Exception) {
@@ -145,9 +198,12 @@ object NotificationRepository {
     }
 
     fun markAsRead(context: Context, id: String) {
-        val readIds = getReadIds(context).toMutableSet()
+        val uid = UserSession.getUserId(context)
+        if (!UserSession.isLoggedIn(context) || uid <= 0) return
+        val key = readIdsKeyForUser(uid)
+        val readIds = (getPrefs(context).getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
         readIds.add(id)
-        getPrefs(context).edit().putStringSet(KEY_READ_IDS, readIds).apply()
+        getPrefs(context).edit().putStringSet(key, readIds).apply()
 
         synchronized(liveNotifications) {
             val idx = liveNotifications.indexOfFirst { it.id == id }
@@ -170,8 +226,11 @@ object NotificationRepository {
     }
 
     fun markAllAsRead(context: Context) {
+        val uid = UserSession.getUserId(context)
+        if (!UserSession.isLoggedIn(context) || uid <= 0) return
+        val key = readIdsKeyForUser(uid)
         val allIds = synchronized(liveNotifications) { liveNotifications.map { it.id }.toSet() }
-        getPrefs(context).edit().putStringSet(KEY_READ_IDS, allIds).apply()
+        getPrefs(context).edit().putStringSet(key, allIds).apply()
 
         synchronized(liveNotifications) {
             for (i in liveNotifications.indices) {
@@ -192,10 +251,26 @@ object NotificationRepository {
     }
 
     fun getUnreadCount(context: Context): Int {
+        if (!UserSession.isLoggedIn(context)) return 0
+        val uid = UserSession.getUserId(context)
         val readIds = getReadIds(context)
         synchronized(liveNotifications) {
-            return liveNotifications.count { !readIds.contains(it.id) && !it.isRead }
+            val scoped = scopeNotificationsForUser(
+                items = liveNotifications,
+                cachedOwnerUserId = activeUserId,
+                activeSessionUserId = uid,
+                isLoggedIn = true
+            )
+            return scoped.count { !readIds.contains(it.id) && !it.isRead }
         }
+    }
+
+    fun clearLocalData(context: Context) {
+        synchronized(liveNotifications) {
+            liveNotifications.clear()
+            activeUserId = null
+        }
+        getPrefs(context).edit().clear().apply()
     }
 }
 

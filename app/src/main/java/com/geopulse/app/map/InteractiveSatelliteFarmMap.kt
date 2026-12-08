@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.geopulse.app.network.GeoPulseRepository
+import com.geopulse.app.network.SatelliteRecordDto
+import com.geopulse.app.network.SoilMoistureDto
 import com.geopulse.app.ui.theme.EmeraldPrimary
 import com.geopulse.app.ui.theme.LimeAccent
 import com.geopulse.app.ui.theme.PineDark
@@ -44,6 +47,8 @@ import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.Polygon
 import org.maplibre.android.annotations.PolygonOptions
+import org.maplibre.android.annotations.Polyline
+import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -88,17 +93,21 @@ fun InteractiveSatelliteFarmMap(
     modifier: Modifier = Modifier,
     farmName: String = "Farm Parcel",
     initialSelectedFieldId: Int = 1,
+    syncedSatHealth: SatelliteRecordDto? = null,
+    syncedSoilMoisture: SoilMoistureDto? = null,
     onOpenFullGisMap: () -> Unit = {},
     onFieldSelected: (FarmFieldParcel) -> Unit = {},
     onDetailedHealthClick: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val repository = remember { GeoPulseRepository() }
     val mapView = rememberMapLibreViewWithLifecycle()
 
     var mapLibreInstance by remember { mutableStateOf<MapLibreMap?>(null) }
     var activeBasemap by remember { mutableStateOf(BasemapType.SATELLITE) }
+    var appliedBasemap by remember { mutableStateOf<BasemapType?>(null) }
     var fieldsList by remember { mutableStateOf<List<FarmFieldParcel>>(emptyList()) }
     var selectedField by remember { mutableStateOf<FarmFieldParcel?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -109,12 +118,16 @@ fun InteractiveSatelliteFarmMap(
 
     // Map annotations tracker
     val renderedPolygons = remember { mutableListOf<Polygon>() }
+    val renderedPolylines = remember { mutableListOf<Polyline>() }
     val renderedMarkers = remember { mutableListOf<Marker>() }
 
     // Helper: Redraw field polygons and centroid markers on MapLibre
     fun syncMapOverlays(map: MapLibreMap) {
+        if (map.style == null) return
         renderedPolygons.forEach { map.removePolygon(it) }
         renderedPolygons.clear()
+        renderedPolylines.forEach { map.removePolyline(it) }
+        renderedPolylines.clear()
         renderedMarkers.forEach {
             if (it != deviceLocationMarker) {
                 map.removeMarker(it)
@@ -123,46 +136,77 @@ fun InteractiveSatelliteFarmMap(
         renderedMarkers.clear()
 
         fieldsList.forEach { field ->
-            val points = field.polygonPoints
-            if (points.size >= 3) {
+            val cleanPoints = GeospatialMath.sanitizeOpenRing(field.polygonPoints)
+            if (cleanPoints.size >= 3) {
                 val isSelected = field.id == selectedField?.id
-                val fillColor = if (isSelected) {
-                    AndroidColor.argb(125, 129, 199, 132) // Translucent Emerald
-                } else {
-                    AndroidColor.argb(70, 46, 125, 50)    // Subtle Forest Green
-                }
-                val strokeColor = if (isSelected) AndroidColor.WHITE else AndroidColor.parseColor("#81C784")
+                val selfIntersects = GeospatialMath.hasSelfIntersection(cleanPoints)
 
-                val polygon = map.addPolygon(
-                    PolygonOptions()
-                        .addAll(points)
-                        .fillColor(fillColor)
-                        .strokeColor(strokeColor)
-                )
-                renderedPolygons.add(polygon)
+                if (!selfIntersects) {
+                    val fillColor = if (isSelected) {
+                        AndroidColor.argb(115, 129, 199, 132) // Translucent Emerald
+                    } else {
+                        AndroidColor.argb(65, 46, 125, 50)    // Subtle Forest Green
+                    }
+                    val strokeColor = if (isSelected) AndroidColor.WHITE else AndroidColor.parseColor("#81C784")
+
+                    val polygon = map.addPolygon(
+                        PolygonOptions()
+                            .addAll(cleanPoints)
+                            .fillColor(fillColor)
+                            .strokeColor(strokeColor)
+                    )
+                    renderedPolygons.add(polygon)
+
+                    val outline = map.addPolyline(
+                        PolylineOptions()
+                            .addAll(cleanPoints + cleanPoints.first())
+                            .color(strokeColor)
+                            .width(if (isSelected) 3.0f else 2.0f)
+                    )
+                    renderedPolylines.add(outline)
+                } else {
+                    val warningOutline = map.addPolyline(
+                        PolylineOptions()
+                            .addAll(cleanPoints + cleanPoints.first())
+                            .color(AndroidColor.parseColor("#FFB300"))
+                            .width(3.2f)
+                    )
+                    renderedPolylines.add(warningOutline)
+                }
 
                 // Field Centroid Pin
-                val centroid = GeospatialMath.getCentroid(points)
+                val centroid = GeospatialMath.getCentroid(cleanPoints)
                 val marker = map.addMarker(
                     MarkerOptions()
                         .position(centroid)
                         .title(field.name)
-                        .snippet("${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} ac · ${field.cropType}")
+                        .snippet(
+                            if (selfIntersects) "${GeospatialMath.formatAcres(field.areaAcres)} · Boundary needs redraw"
+                            else "${GeospatialMath.formatAcres(field.areaAcres)} · ${field.cropType}"
+                        )
                 )
                 renderedMarkers.add(marker)
             }
         }
     }
 
-    // Function to animate camera to fit field bounds
+    // Function to animate camera to fit field bounds cleanly above bottom telemetry overlay
     fun focusField(map: MapLibreMap, field: FarmFieldParcel) {
-        if (field.polygonPoints.size >= 3) {
-            val bounds = GeospatialMath.getBounds(field.polygonPoints)
+        val cleanPoints = GeospatialMath.sanitizeOpenRing(field.polygonPoints)
+        if (cleanPoints.size >= 3) {
+            val bounds = GeospatialMath.getBounds(cleanPoints)
             if (bounds != null) {
+                val padLeftPx = with(density) { 44.dp.roundToPx() }
+                val padTopPx = with(density) { 64.dp.roundToPx() }
+                val padRightPx = with(density) { 58.dp.roundToPx() }
+                val padBottomPx = with(density) { 148.dp.roundToPx() }
                 try {
-                    map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80), 900)
+                    map.animateCamera(
+                        CameraUpdateFactory.newLatLngBounds(bounds, padLeftPx, padTopPx, padRightPx, padBottomPx),
+                        900
+                    )
                 } catch (_: Exception) {
-                    val centroid = GeospatialMath.getCentroid(field.polygonPoints)
+                    val centroid = GeospatialMath.getCentroid(cleanPoints)
                     map.animateCamera(CameraUpdateFactory.newLatLngZoom(centroid, 14.5), 900)
                 }
             }
@@ -182,14 +226,16 @@ fun InteractiveSatelliteFarmMap(
                 geoJsonDto.features.forEach { feat ->
                     val props = feat.properties
                     val wktStr = props.boundaryWkt ?: ""
-                    val pts = GeospatialMath.parseWktToLatLngList(wktStr)
+                    val geoJsonPts = GeospatialMath.parseGeoJsonGeometryToLatLngList(feat.geometry)
+                    val pts = if (geoJsonPts.size >= 3) geoJsonPts else GeospatialMath.parseWktToLatLngList(wktStr)
+                    val preciseHa = if (props.areaAcres > 0.0) props.areaAcres / 2.47105 else props.areaHectares
                     parsedFields.add(
                         FarmFieldParcel(
                             id = props.id,
                             name = props.name,
                             cropType = props.cropType,
                             areaAcres = props.areaAcres,
-                            areaHectares = props.areaHectares,
+                            areaHectares = preciseHa,
                             status = props.status,
                             latitude = props.latitude,
                             longitude = props.longitude,
@@ -197,7 +243,7 @@ fun InteractiveSatelliteFarmMap(
                             polygonPoints = pts,
                             latestSatelliteDate = props.latestSatelliteDate,
                             ndviValue = props.ndviValue,
-                            healthStatus = props.healthStatus ?: "No satellite observation",
+                            healthStatus = props.healthStatus ?: "No observation",
                             moisturePct = props.moisturePct,
                             dataSource = props.disclaimer ?: "Not available"
                         )
@@ -209,14 +255,14 @@ fun InteractiveSatelliteFarmMap(
                 fieldsDto.forEach { f ->
                     val wktStr = f.boundary ?: ""
                     val pts = GeospatialMath.parseWktToLatLngList(wktStr)
-                    val ha = kotlin.math.round((f.areaAcres / 2.47105) * 10.0) / 10.0
+                    val preciseHa = f.areaAcres / 2.47105
                     parsedFields.add(
                         FarmFieldParcel(
                             id = f.id,
                             name = f.name,
                             cropType = f.cropType,
                             areaAcres = f.areaAcres,
-                            areaHectares = ha,
+                            areaHectares = preciseHa,
                             status = f.status,
                             latitude = f.latitude,
                             longitude = f.longitude,
@@ -224,7 +270,7 @@ fun InteractiveSatelliteFarmMap(
                             polygonPoints = pts,
                             latestSatelliteDate = null,
                             ndviValue = null,
-                            healthStatus = "No satellite observation",
+                            healthStatus = "No observation",
                             moisturePct = null,
                             dataSource = "Not available"
                         )
@@ -254,16 +300,21 @@ fun InteractiveSatelliteFarmMap(
     // Effect: Sync map overlays whenever mapLibreInstance, fieldsList, or selectedField change
     LaunchedEffect(mapLibreInstance, fieldsList, selectedField) {
         val map = mapLibreInstance ?: return@LaunchedEffect
-        syncMapOverlays(map)
+        map.getStyle {
+            syncMapOverlays(map)
+        }
         selectedField?.let { focusField(map, it) }
     }
 
-    // Effect: Switch basemap style
+    // Effect: Switch basemap style cleanly only once per distinct selection
     LaunchedEffect(activeBasemap, mapLibreInstance) {
         val map = mapLibreInstance ?: return@LaunchedEffect
+        if (appliedBasemap == activeBasemap) return@LaunchedEffect
+        appliedBasemap = activeBasemap
         val styleBuilder = MapConfig.createStyleBuilder(context, activeBasemap)
         map.setStyle(styleBuilder) {
             syncMapOverlays(map)
+            selectedField?.let { focusField(map, it) }
         }
     }
 
@@ -328,6 +379,8 @@ fun InteractiveSatelliteFarmMap(
                             map.uiSettings.isCompassEnabled = false
                             map.uiSettings.isAttributionEnabled = false
                             map.uiSettings.isLogoEnabled = false
+                            // Cap zoom to keep Esri satellite tiles sharp without over-zoom placeholder tiles
+                            map.setMaxZoomPreference(16.5)
 
                             // Initial view target
                             val initialTarget = LatLng(MapConfig.DEFAULT_LATITUDE, MapConfig.DEFAULT_LONGITUDE)
@@ -346,11 +399,13 @@ fun InteractiveSatelliteFarmMap(
                             // Interactive Map Click: Parcel Selection
                             map.addOnMapClickListener { tappedCoord ->
                                 val clicked = fieldsList.firstOrNull { f ->
-                                    val pts = f.polygonPoints
+                                    val pts = GeospatialMath.sanitizeOpenRing(f.polygonPoints)
                                     if (pts.size >= 3) {
-                                        val centroid = GeospatialMath.getCentroid(pts)
-                                        kotlin.math.abs(centroid.latitude - tappedCoord.latitude) < 0.007 &&
-                                                kotlin.math.abs(centroid.longitude - tappedCoord.longitude) < 0.007
+                                        GeospatialMath.isPointInPolygon(tappedCoord, pts) || run {
+                                            val centroid = GeospatialMath.getCentroid(pts)
+                                            kotlin.math.abs(centroid.latitude - tappedCoord.latitude) < 0.002 &&
+                                                kotlin.math.abs(centroid.longitude - tappedCoord.longitude) < 0.002
+                                        }
                                     } else false
                                 }
                                 if (clicked != null) {
@@ -405,125 +460,141 @@ fun InteractiveSatelliteFarmMap(
                 }
             }
 
-            // 3. TOP OVERLAY: Farm Selector & Location Pill (Top-Start)
-            Box(
+            // 3 & 4. UNIFIED TOP OVERLAY BAR: Farm Selector (Top-Start) + Basemap & Fullscreen (Top-End)
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xE60D2014),
-                    border = BorderStroke(1.dp, Color(0xFF2E7D32)),
-                    shadowElevation = 4.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clickable { showFieldDropdown = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xE60D2014),
+                        border = BorderStroke(1.dp, Color(0xFF2E7D32)),
+                        shadowElevation = 4.dp
                     ) {
-                        Icon(Icons.Default.Place, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(14.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .clickable { showFieldDropdown = true }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Default.Place, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(14.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = selectedField?.name ?: farmName,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(15.dp))
+                                }
                                 Text(
-                                    text = selectedField?.name ?: farmName,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "${fieldsList.size} Saved Parcels",
+                                    color = Color(0xFFB0BEC5),
+                                    fontSize = 8.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(16.dp))
                             }
-                            Text(
-                                text = "Tamil Nadu Delta · ${fieldsList.size} Saved Parcels",
-                                color = Color(0xFFB0BEC5),
-                                fontSize = 9.sp
-                            )
                         }
-                    }
 
-                    // Dropdown Menu to Switch Between Saved Fields
-                    DropdownMenu(
-                        expanded = showFieldDropdown,
-                        onDismissRequest = { showFieldDropdown = false },
-                        modifier = Modifier.background(Color(0xFF0D2014)).border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
-                    ) {
-                        fieldsList.forEach { field ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(field.name, fontWeight = FontWeight.Bold, color = if (field.id == selectedField?.id) LimeAccent else Color.White, fontSize = 13.sp)
-                                        Text("${field.cropType} · ${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} ac (${String.format(java.util.Locale.US, "%.1f", field.areaHectares)} ha)", color = Color(0xFFA5D6A7), fontSize = 11.sp)
+                        // Dropdown Menu to Switch Between Saved Fields
+                        DropdownMenu(
+                            expanded = showFieldDropdown,
+                            onDismissRequest = { showFieldDropdown = false },
+                            modifier = Modifier.background(Color(0xFF0D2014)).border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
+                        ) {
+                            fieldsList.forEach { field ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(field.name, fontWeight = FontWeight.Bold, color = if (field.id == selectedField?.id) LimeAccent else Color.White, fontSize = 13.sp)
+                                            Text("${field.cropType} · ${GeospatialMath.formatAreaPair(field.areaHectares, field.areaAcres)}", color = Color(0xFFA5D6A7), fontSize = 11.sp)
+                                        }
+                                    },
+                                    onClick = {
+                                        selectedField = field
+                                        com.geopulse.app.network.UserSession.setSelectedFieldId(context, field.id)
+                                        onFieldSelected(field)
+                                        showFieldDropdown = false
+                                        mapLibreInstance?.let { focusField(it, field) }
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = if (field.id == selectedField?.id) LimeAccent else Color.Transparent, modifier = Modifier.size(16.dp))
                                     }
-                                },
-                                onClick = {
-                                    selectedField = field
-                                    com.geopulse.app.network.UserSession.setSelectedFieldId(context, field.id)
-                                    onFieldSelected(field)
-                                    showFieldDropdown = false
-                                    mapLibreInstance?.let { focusField(it, field) }
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = if (field.id == selectedField?.id) LimeAccent else Color.Transparent, modifier = Modifier.size(16.dp))
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. TOP-END: Basemap Switcher (Satellite / Street / Hybrid)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xE60D2014),
-                    border = BorderStroke(1.dp, Color(0xFF2E7D32)),
-                    shadowElevation = 4.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(
-                            BasemapType.SATELLITE to "🛰️ Sat",
-                            BasemapType.HYBRID to "🛰️+🗺️",
-                            BasemapType.STREETS to "🗺️ Map"
-                        ).forEach { (bType, label) ->
-                            val isSelected = activeBasemap == bType
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) EmeraldPrimary else Color.Transparent,
-                                modifier = Modifier.clickable {
-                                    activeBasemap = bType
-                                    MapConfig.setSelectedBasemap(context, bType)
-                                }
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xFFB0BEC5),
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
                 }
+
+                // Basemap Switcher + Dedicated Fullscreen Button
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xE60D2014),
+                        border = BorderStroke(1.dp, Color(0xFF2E7D32)),
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                BasemapType.SATELLITE to "🛰️ Sat",
+                                BasemapType.HYBRID to "🛰️+🗺️",
+                                BasemapType.STREETS to "🗺️ Map"
+                            ).forEach { (bType, label) ->
+                                val isSelected = activeBasemap == bType
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isSelected) EmeraldPrimary else Color.Transparent,
+                                    modifier = Modifier.clickable {
+                                        activeBasemap = bType
+                                        MapConfig.setSelectedBasemap(context, bType)
+                                    }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) Color.White else Color(0xFFB0BEC5),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    MapFloatingButton(
+                        icon = Icons.Default.CropFree,
+                        contentDescription = "Fullscreen Map",
+                        tint = LimeAccent,
+                        onClick = { onOpenFullGisMap() }
+                    )
+                }
             }
 
-            // 5. FLOATING MAP CONTROLS (Right Side Column)
+            // 5. FLOATING MAP CONTROLS (Compact 5-button Right Column, always above bottom telemetry card)
             Column(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 52.dp, end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // My Location (GPS)
                 MapFloatingButton(
@@ -587,16 +658,6 @@ fun InteractiveSatelliteFarmMap(
                         }
                     }
                 )
-
-                // Expand Fullscreen Map View
-                MapFloatingButton(
-                    icon = Icons.Default.CropFree,
-                    contentDescription = "Fullscreen Map",
-                    tint = LimeAccent,
-                    onClick = {
-                        onOpenFullGisMap()
-                    }
-                )
             }
 
             // 6. BOTTOM FIELD TELEMETRY PANEL & ATTRIBUTION
@@ -617,15 +678,30 @@ fun InteractiveSatelliteFarmMap(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
 
-                // Selected Field Information Glass Card
+                // Selected Field Information Glass Card (synchronised with live Home telemetry)
                 selectedField?.let { field ->
+                    val matchingSat = syncedSatHealth?.takeIf { it.fieldId == field.id }
+                    val matchingMoisture = syncedSoilMoisture?.takeIf { it.fieldId == field.id }
+                    val effectiveNdvi = if (matchingSat != null) matchingSat.ndviValue else field.ndviValue
+                    val effectiveHealth = matchingSat?.healthStatus ?: field.healthStatus
+                    val effectiveMoisture = matchingMoisture?.moisturePercentage ?: field.moisturePct
+                    val effectiveDate = if (matchingSat != null) {
+                        if (matchingSat.ndviValue != null) matchingSat.recordedDate.takeIf { it.isNotBlank() } else null
+                    } else {
+                        if (field.ndviValue != null) field.latestSatelliteDate else null
+                    }
+                    val effectiveSource = matchingSat?.provenance?.takeIf { it.isNotBlank() }
+                        ?: matchingSat?.disclaimer?.takeIf { it.isNotBlank() }
+                        ?: field.dataSource
+                    val hasSelfIntersection = GeospatialMath.hasSelfIntersection(field.polygonPoints)
+
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onDetailedHealthClick(field.id) },
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xF20B1C10),
-                        border = BorderStroke(1.dp, Color(0xFF2E7D32)),
+                        border = BorderStroke(1.dp, if (hasSelfIntersection) Color(0xFFFFB300) else Color(0xFF2E7D32)),
                         shadowElevation = 6.dp
                     ) {
                         Row(
@@ -635,17 +711,20 @@ fun InteractiveSatelliteFarmMap(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = field.name,
                                         color = Color.White,
                                         fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     // Health Badge
-                                    val hasMeasuredNdvi = field.ndviValue != null
-                                    val isStressed = field.healthStatus.contains("Stressed", ignoreCase = true)
+                                    val hasMeasuredNdvi = effectiveNdvi != null
+                                    val isStressed = effectiveHealth.contains("Stressed", ignoreCase = true)
                                     val badgeColor = when {
                                         !hasMeasuredNdvi -> Color(0xFF546E7A)
                                         isStressed -> Color(0xFFD32F2F)
@@ -662,29 +741,34 @@ fun InteractiveSatelliteFarmMap(
                                         border = BorderStroke(0.8.dp, badgeBorder)
                                     ) {
                                         Text(
-                                            text = field.ndviValue?.let {
-                                                "${String.format(java.util.Locale.US, "%.0f", it * 100)}% · ${field.healthStatus}"
-                                            } ?: field.healthStatus,
+                                            text = effectiveNdvi?.let {
+                                                "${String.format(java.util.Locale.US, "%.0f", it * 100)}% · $effectiveHealth"
+                                            } ?: effectiveHealth,
                                             color = if (!hasMeasuredNdvi) Color(0xFFCFD8DC) else if (isStressed) Color(0xFFFF8A80) else LimeAccent,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
-                                val moistureLabel = field.moisturePct?.let {
+                                val moistureLabel = effectiveMoisture?.let {
                                     "Soil Water: ${String.format(java.util.Locale.US, "%.0f", it)}%"
-                                } ?: "Soil Water: unavailable"
+                                } ?: "Check Condition below"
                                 Text(
-                                    text = "${field.cropType} · ${String.format(java.util.Locale.US, "%.1f", field.areaHectares)} ha (${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} ac) · $moistureLabel",
+                                    text = "${field.cropType} · ${GeospatialMath.formatAreaPair(field.areaHectares, field.areaAcres)} · $moistureLabel",
                                     color = Color(0xFFA5D6A7),
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                val shortSource = if (field.dataSource.contains("Copernicus", ignoreCase = true)) "ESA Sentinel-2" else field.dataSource
+                                val shortSource = if (effectiveSource.contains("Copernicus", ignoreCase = true)) "ESA Sentinel-2" else effectiveSource
                                 Text(
-                                    text = field.latestSatelliteDate?.let { "🛰️ Pass: $it · $shortSource" }
+                                    text = if (hasSelfIntersection) "⚠️ Boundary edges cross — tap Full GIS to redraw"
+                                    else effectiveDate?.let { "🛰️ Pass: $it · $shortSource" }
                                         ?: "🛰️ No verified satellite pass · $shortSource",
-                                    color = Color(0xFFB0BEC5),
+                                    color = if (hasSelfIntersection) Color(0xFFFFD54F) else Color(0xFFB0BEC5),
                                     fontSize = 8.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -696,10 +780,10 @@ fun InteractiveSatelliteFarmMap(
                                 onClick = onOpenFullGisMap,
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
                                 shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(30.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
                             ) {
-                                Text("Full GIS >", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("Full GIS >", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

@@ -1,0 +1,809 @@
+{
+  "generated_at": "2026-12-08",
+  "total_cards": 17,
+  "total_all_joblib_mb": 87.18,
+  "models": [
+    {
+      "model_name": "crop_suitability_classifier",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION_REGIONAL_ENVELOPE",
+      "algorithm": "xgboost_pure_climate",
+      "training_dataset": "ICRISAT District-Level Database (1990-2017, clamped -1 sentinels) + NASA POWER Agroclimatology",
+      "artifact_path": "ml/models/crop_suitability_classifier__2.0.0.joblib",
+      "artifact_size_kb": 2284.08,
+      "artifact_sha256": "ce882c13c73ce4ecb38c9dbc33ef0fbedf4c545bebdf349a926433f95f0f12ac",
+      "sample_counts": {
+        "train": 3628,
+        "val": 526,
+        "test": 532
+      },
+      "test_metrics": {
+        "n_samples": 532,
+        "accuracy": 0.8139,
+        "macro_f1": 0.7114,
+        "weighted_f1": 0.8108,
+        "confusion_matrix": [
+          [
+            48,
+            7,
+            22,
+            0,
+            0
+          ],
+          [
+            2,
+            21,
+            9,
+            0,
+            2
+          ],
+          [
+            6,
+            12,
+            253,
+            0,
+            13
+          ],
+          [
+            0,
+            1,
+            7,
+            8,
+            3
+          ],
+          [
+            3,
+            1,
+            10,
+            1,
+            103
+          ]
+        ],
+        "log_loss": 0.5237,
+        "top2_accuracy": 0.953
+      },
+      "baseline_metrics": {
+        "name": "MajorityClass (Rice)",
+        "n_samples": 532,
+        "accuracy": 0.5338,
+        "macro_f1": 0.1392,
+        "weighted_f1": 0.3716,
+        "confusion_matrix": [
+          [
+            0,
+            0,
+            77,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            34,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            284,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            19,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            118,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "model_name": "crop_yield_regressor",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION_DISTRICT_BENCHMARK",
+      "algorithm": "lightgbm_log1p_target",
+      "training_dataset": "ICRISAT District-Level Database (1990-2017) + NASA POWER Seasonal Climate",
+      "artifact_path": "ml/models/crop_yield_regressor__2.0.0.joblib",
+      "artifact_size_kb": 931.25,
+      "artifact_sha256": "33b4d7acd328dde7a88b2c4ef5db9beb7ad7582dadc53f3e01b28bb279aacf7c",
+      "sample_counts": {
+        "train": 12227,
+        "val": 1791,
+        "test": 1692
+      },
+      "test_metrics": {
+        "mae": 0.4876,
+        "rmse": 0.809,
+        "r2": 0.9011,
+        "mape_pct": 27.39,
+        "smape_pct": 21.78,
+        "residual_mean": 0.1102,
+        "residual_std": 0.8014,
+        "n_samples": 1692
+      },
+      "baseline_metrics": {
+        "static_crop_mean": {
+          "name": "TrainCropMeanBenchmark",
+          "mae": 1.0687,
+          "rmse": 1.508,
+          "r2": 0.6564,
+          "mape_pct": 58.787,
+          "smape_pct": 42.037,
+          "residual_mean": 0.5397,
+          "residual_std": 1.4081,
+          "n_samples": 1692
+        },
+        "causal_3yr_district_rolling_mean": {
+          "name": "District3YrRollingMean",
+          "mae": 0.5094,
+          "rmse": 0.8905,
+          "r2": 0.8802,
+          "mape_pct": 28.615,
+          "smape_pct": 22.661,
+          "residual_mean": 0.0266,
+          "residual_std": 0.8901,
+          "n_samples": 1692
+        }
+      }
+    },
+    {
+      "model_name": "disease_pest_intelligence",
+      "version": "1.0.0-pipeline",
+      "promotion_status": "DATA_PIPELINE_VALIDATED_DIAGNOSIS_DISABLED",
+      "algorithm": "DataPipelineValidated (PlantVillage CC0 112 verified images; Clinical Field Diagnosis DISABLED)",
+      "training_dataset": "PlantVillage-Color CC0-1.0 (112 SHA-256 deduplicated images across 7 Corn/Tomato classes); 0 Indian field photos in GeoPulse DB",
+      "artifact_path": null,
+      "artifact_size_kb": null,
+      "artifact_sha256": null,
+      "sample_counts": null,
+      "test_metrics": null,
+      "baseline_metrics": null
+    },
+    {
+      "model_name": "fertilizer_response_model",
+      "version": "1.0.0-pipeline",
+      "promotion_status": "SCIENTIFIC_ENGINE_PRESERVED",
+      "algorithm": "ICAR / TNAU STCR Scientific Dosage Engine + Zenodo 5026751 Trial Pipeline",
+      "training_dataset": "Zenodo 5026751 Rice N-Rate Trial Pipeline (224 validated plots, 10 site-years, CC0-1.0); 0 Indian ICAR STCR DB rows",
+      "artifact_path": null,
+      "artifact_size_kb": null,
+      "artifact_sha256": null,
+      "sample_counts": null,
+      "test_metrics": null,
+      "baseline_metrics": null
+    },
+    {
+      "model_name": "mandi_direction_7d_classifier",
+      "version": "1.0.0",
+      "promotion_status": "HISTORICAL_BASELINE_2017_ONLY",
+      "algorithm": "xgboost",
+      "training_dataset": "AGMARKNET Wholesale Daily Arrivals & Prices (2012-2017, Directorate of Marketing & Inspection via iancovert/Agmarknet)",
+      "artifact_path": "ml/models/mandi_direction_7d_classifier__1.0.0.joblib",
+      "artifact_size_kb": 1774.76,
+      "artifact_sha256": "0dca76ea9e008829ba6ab34a2b918b4185c0674a87843842aa3004bd1fa3d943",
+      "sample_counts": {
+        "train": 133274,
+        "val": 32529,
+        "test": 15864
+      },
+      "test_metrics": {
+        "n_samples": 15864,
+        "accuracy": 0.6261,
+        "macro_f1": 0.5112,
+        "weighted_f1": 0.6057,
+        "confusion_matrix": [
+          [
+            944,
+            1885,
+            830
+          ],
+          [
+            379,
+            7687,
+            1246
+          ],
+          [
+            339,
+            1252,
+            1302
+          ]
+        ],
+        "log_loss": 0.816
+      },
+      "baseline_metrics": {
+        "n_samples": 15864,
+        "accuracy": 0.587,
+        "macro_f1": 0.2466,
+        "weighted_f1": 0.4342,
+        "confusion_matrix": [
+          [
+            0,
+            3659,
+            0
+          ],
+          [
+            0,
+            9312,
+            0
+          ],
+          [
+            0,
+            2893,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "model_name": "mandi_price_7d_regressor",
+      "version": "1.0.0",
+      "promotion_status": "HISTORICAL_BASELINE_2017_ONLY",
+      "algorithm": "xgboost_log_return_over_spot",
+      "training_dataset": "AGMARKNET Wholesale Daily Arrivals & Prices (2012-2017, Directorate of Marketing & Inspection via iancovert/Agmarknet)",
+      "artifact_path": "ml/models/mandi_price_7d_regressor__1.0.0.joblib",
+      "artifact_size_kb": 636.97,
+      "artifact_sha256": "e3a40a6fbd32a071ffc5ed8407c08dcd04d714886a428f0252f16d8fdd2f7f47",
+      "sample_counts": {
+        "train": 133274,
+        "val": 32529,
+        "test": 15864
+      },
+      "test_metrics": {
+        "mae": 109.269,
+        "rmse": 235.5695,
+        "r2": 0.9716,
+        "mape_pct": 3.292,
+        "smape_pct": 3.221,
+        "residual_mean": -16.2577,
+        "residual_std": 235.0078,
+        "n_samples": 15864,
+        "conformal_90_rel_halfwidth": 0.077,
+        "conformal_90_coverage": 0.9017
+      },
+      "baseline_metrics": {
+        "persistence": {
+          "name": "NaivePersistence (modal_price_t0)",
+          "mae": 111.1352,
+          "rmse": 265.3655,
+          "r2": 0.9639,
+          "mape_pct": 3.336,
+          "smape_pct": 3.274,
+          "residual_mean": -7.2162,
+          "residual_std": 265.2674,
+          "n_samples": 15864
+        },
+        "rolling_14obs_mean": {
+          "name": "Rolling14ObsMean",
+          "mae": 124.4835,
+          "rmse": 264.2688,
+          "r2": 0.9642,
+          "mape_pct": 3.738,
+          "smape_pct": 3.647,
+          "residual_mean": -16.2758,
+          "residual_std": 263.7671,
+          "n_samples": 15864
+        }
+      }
+    },
+    {
+      "model_name": "sentinel2_next_ndvi_regressor",
+      "version": "2.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE",
+      "algorithm": "random_forest",
+      "training_dataset": "Copernicus Sentinel-2 L2A Cloud-Masked COG Pixels (12 Indian Parcels) + Open-Meteo ERA5",
+      "artifact_path": "ml/models/sentinel2_next_ndvi_regressor__2.0.0.joblib",
+      "artifact_size_kb": 208.13,
+      "artifact_sha256": "ed9445894668f8979f33976bab20ad1d5e00409ffec370a08018e1267eb1b5a3",
+      "sample_counts": {
+        "train": 59,
+        "val": 20,
+        "test": 20,
+        "total_pairs": 99
+      },
+      "test_metrics": {
+        "mae": 0.071,
+        "rmse": 0.1024,
+        "r2": 0.5445,
+        "mape_pct": 22.38,
+        "smape_pct": 19.772,
+        "residual_mean": -0.0226,
+        "residual_std": 0.0999,
+        "n_samples": 20
+      },
+      "baseline_metrics": {
+        "mae": 0.0715,
+        "rmse": 0.1004,
+        "r2": 0.5624,
+        "mape_pct": 20.825,
+        "smape_pct": 18.509,
+        "residual_mean": -0.032,
+        "residual_std": 0.0952,
+        "n_samples": 20
+      }
+    },
+    {
+      "model_name": "sentinel2_vegetation_anomaly_detector",
+      "version": "2.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE_UNSUPERVISED",
+      "algorithm": "IsolationForest",
+      "training_dataset": "Copernicus Sentinel-2 L2A Cloud-Masked COG Pixels (12 Indian Parcels) + Open-Meteo ERA5",
+      "artifact_path": "ml/models/sentinel2_vegetation_anomaly_detector__2.0.0.joblib",
+      "artifact_size_kb": 1259.95,
+      "artifact_sha256": "cdf338f184bc9b3b0c8aab0d9248d309f385dfec19b70eacf8bbe6ffacd018f6",
+      "sample_counts": {
+        "train": 97,
+        "test": 39,
+        "parcels": 12
+      },
+      "test_metrics": {
+        "test_flagged_anomaly_rate": 0.0513,
+        "test_score_mean": 0.0717,
+        "test_score_min": -0.0835,
+        "physical_stress_alignment_audit": {
+          "flagged_count": 2,
+          "normal_count": 37,
+          "flagged_mean_ndvi": 0.7763,
+          "normal_mean_ndvi": 0.3418,
+          "flagged_mean_sm_root": 0.3364,
+          "normal_mean_sm_root": 0.1682,
+          "ndvi_zscore_baseline_agreement": 0.9744
+        }
+      },
+      "baseline_metrics": null
+    },
+    {
+      "model_name": "soil_moisture_root_t1_regressor",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION_REANALYSIS",
+      "algorithm": "random_forest_moisture_balance_delta",
+      "training_dataset": "Open-Meteo ERA5-Land Historical Hydrology & Weather (2020-2026, 12 Indian Agro-Climatic Hubs)",
+      "artifact_path": "ml/models/soil_moisture_root_t1_regressor__2.0.0.joblib",
+      "artifact_size_kb": 21559.32,
+      "artifact_sha256": "3bc273df539e4fc27dca985b6742a8d55691c37281559fe8915978364de88295",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 3984
+      },
+      "test_metrics": {
+        "mae": 0.005,
+        "rmse": 0.009,
+        "r2": 0.9852,
+        "mape_pct": 2.371,
+        "smape_pct": 2.377,
+        "residual_mean": 0.0005,
+        "residual_std": 0.009,
+        "n_samples": 3984,
+        "conformal_90_halfwidth_m3": 0.0135,
+        "conformal_90_coverage": 0.9109
+      },
+      "baseline_metrics": {
+        "name": "Persistence (current root-zone sm)",
+        "mae": 0.0055,
+        "rmse": 0.0107,
+        "r2": 0.9789,
+        "mape_pct": 2.434,
+        "smape_pct": 2.466,
+        "residual_mean": 0.0002,
+        "residual_std": 0.0107,
+        "n_samples": 3984
+      }
+    },
+    {
+      "model_name": "soil_moisture_root_t3_regressor",
+      "version": "2.0.0",
+      "promotion_status": "REJECTED_BASELINE_NOT_BEATEN",
+      "algorithm": "lightgbm_moisture_balance_delta",
+      "training_dataset": "Open-Meteo ERA5-Land Historical Hydrology & Weather (2020-2026, 12 Indian Agro-Climatic Hubs)",
+      "artifact_path": "ml/models/soil_moisture_root_t3_regressor__2.0.0.joblib",
+      "artifact_size_kb": 776.13,
+      "artifact_sha256": "ddef4e8b1c2e24756134e5b785ce09f0c1cd7e1f645fd992d9ff031b40886854",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 3984
+      },
+      "test_metrics": {
+        "mae": 0.0132,
+        "rmse": 0.0219,
+        "r2": 0.9127,
+        "mape_pct": 6.182,
+        "smape_pct": 6.111,
+        "residual_mean": -0.0019,
+        "residual_std": 0.0218,
+        "n_samples": 3984,
+        "conformal_90_halfwidth_m3": 0.0392,
+        "conformal_90_coverage": 0.9247
+      },
+      "baseline_metrics": {
+        "name": "Persistence (current root-zone sm)",
+        "mae": 0.0132,
+        "rmse": 0.0239,
+        "r2": 0.896,
+        "mape_pct": 5.799,
+        "smape_pct": 5.904,
+        "residual_mean": 0.0006,
+        "residual_std": 0.0239,
+        "n_samples": 3984
+      }
+    },
+    {
+      "model_name": "sowing_establishment_classifier",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION",
+      "algorithm": "random_forest",
+      "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+      "artifact_path": "ml/models/sowing_establishment_classifier__2.0.0.joblib",
+      "artifact_size_kb": 14119.7,
+      "artifact_sha256": "c06347c57d25632a3c1634168b237b9f179b849a911de7c70b0bc4187992094e",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 4020
+      },
+      "test_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.5241,
+        "accuracy": 0.6363,
+        "precision": 0.5961,
+        "recall": 0.9492,
+        "f1": 0.7323,
+        "brier_score": 0.1855,
+        "confusion_matrix": [
+          [
+            558,
+            1355
+          ],
+          [
+            107,
+            2000
+          ]
+        ],
+        "roc_auc": 0.8219,
+        "pr_auc": 0.812,
+        "optimal_val_threshold": 0.25
+      },
+      "baseline_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.5241,
+        "accuracy": 0.5241,
+        "precision": 0.5241,
+        "recall": 1.0,
+        "f1": 0.6878,
+        "brier_score": 0.2701,
+        "confusion_matrix": [
+          [
+            0,
+            1913
+          ],
+          [
+            0,
+            2107
+          ]
+        ],
+        "roc_auc": 0.5,
+        "pr_auc": 0.5241
+      }
+    },
+    {
+      "model_name": "spray_morning_window_classifier",
+      "version": "2.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE_LOW_PRECISION",
+      "algorithm": "xgboost",
+      "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+      "artifact_path": "ml/models/spray_morning_window_classifier__2.0.0.joblib",
+      "artifact_size_kb": 477.82,
+      "artifact_sha256": "1bf2f9b1ffeaba337ce80818d91df00daf49c2d184836e69fb68fd3630b8c813",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 4008
+      },
+      "test_metrics": {
+        "n_samples": 4008,
+        "positive_rate": 0.0432,
+        "accuracy": 0.9406,
+        "precision": 0.3399,
+        "recall": 0.3988,
+        "f1": 0.367,
+        "brier_score": 0.0344,
+        "confusion_matrix": [
+          [
+            3701,
+            134
+          ],
+          [
+            104,
+            69
+          ]
+        ],
+        "roc_auc": 0.9085,
+        "pr_auc": 0.3172,
+        "optimal_val_threshold": 0.25
+      },
+      "baseline_metrics": {
+        "n_samples": 4008,
+        "positive_rate": 0.0432,
+        "accuracy": 0.9568,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "brier_score": 0.0417,
+        "confusion_matrix": [
+          [
+            3835,
+            0
+          ],
+          [
+            173,
+            0
+          ]
+        ],
+        "roc_auc": 0.5,
+        "pr_auc": 0.0432
+      }
+    },
+    {
+      "model_name": "tn_cotton_weekly_price_regressor",
+      "version": "1.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE_PERSISTENCE_COMPETITIVE",
+      "algorithm": "random_forest_log_return_4w",
+      "training_dataset": "Zenodo 20152373 Salem & Perambalur TN Cotton Weekly Price & Weather (2010-2025)",
+      "artifact_path": "ml/models/tn_cotton_weekly_price_regressor__1.0.0.joblib",
+      "artifact_size_kb": 582.53,
+      "artifact_sha256": "a5c1ade4612e962c34a042f8b542f6509274ff89e01ce3732faff02a5afb79da",
+      "sample_counts": {
+        "train": 1340,
+        "val": 210,
+        "test": 96
+      },
+      "test_metrics": {
+        "mae": 220.2416,
+        "rmse": 286.3143,
+        "r2": 0.9144,
+        "mape_pct": 3.319,
+        "smape_pct": 3.346,
+        "residual_mean": 44.2406,
+        "residual_std": 282.8757,
+        "n_samples": 96
+      },
+      "baseline_metrics": {
+        "persistence": {
+          "mae": 209.8707,
+          "rmse": 280.241,
+          "r2": 0.918,
+          "mape_pct": 3.183,
+          "smape_pct": 3.203,
+          "residual_mean": 21.1507,
+          "residual_std": 279.4417,
+          "n_samples": 96
+        }
+      }
+    },
+    {
+      "model_name": "weather_dry_spell_7d_classifier",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION",
+      "algorithm": "logistic_regression",
+      "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+      "artifact_path": "ml/models/weather_dry_spell_7d_classifier__2.0.0.joblib",
+      "artifact_size_kb": 7.69,
+      "artifact_sha256": "f1fa4a0b296aea993d893e5dbc89be08ba7db9d4d41e8d8ed4d2aed71b7646b6",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 4020
+      },
+      "test_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.3871,
+        "accuracy": 0.7868,
+        "precision": 0.6898,
+        "recall": 0.8162,
+        "f1": 0.7477,
+        "brier_score": 0.1561,
+        "confusion_matrix": [
+          [
+            1893,
+            571
+          ],
+          [
+            286,
+            1270
+          ]
+        ],
+        "roc_auc": 0.8429,
+        "pr_auc": 0.762,
+        "optimal_val_threshold": 0.45
+      },
+      "baseline_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.3871,
+        "accuracy": 0.6129,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "brier_score": 0.2373,
+        "confusion_matrix": [
+          [
+            2464,
+            0
+          ],
+          [
+            1556,
+            0
+          ]
+        ],
+        "roc_auc": 0.5,
+        "pr_auc": 0.3871
+      }
+    },
+    {
+      "model_name": "weather_heat_stress_48h_classifier",
+      "version": "2.0.0",
+      "promotion_status": "APPROVED_PRODUCTION",
+      "algorithm": "xgboost",
+      "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+      "artifact_path": "ml/models/weather_heat_stress_48h_classifier__2.0.0.joblib",
+      "artifact_size_kb": 496.42,
+      "artifact_sha256": "c74ecbda78fcd9bd414a53f1ec94ecdb24b3cc8a0d8b8d33e73a7b498510e823",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 4020
+      },
+      "test_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.2216,
+        "accuracy": 0.898,
+        "precision": 0.7427,
+        "recall": 0.826,
+        "f1": 0.7821,
+        "brier_score": 0.0702,
+        "confusion_matrix": [
+          [
+            2874,
+            255
+          ],
+          [
+            155,
+            736
+          ]
+        ],
+        "roc_auc": 0.959,
+        "pr_auc": 0.8754,
+        "optimal_val_threshold": 0.5
+      },
+      "baseline_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.2216,
+        "accuracy": 0.7784,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "brier_score": 0.1732,
+        "confusion_matrix": [
+          [
+            3129,
+            0
+          ],
+          [
+            891,
+            0
+          ]
+        ],
+        "roc_auc": 0.5,
+        "pr_auc": 0.2216
+      }
+    },
+    {
+      "model_name": "weather_heavy_rain_48h_classifier",
+      "version": "2.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE_LOW_PRECISION",
+      "algorithm": "random_forest",
+      "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+      "artifact_path": "ml/models/weather_heavy_rain_48h_classifier__2.0.0.joblib",
+      "artifact_size_kb": 12058.76,
+      "artifact_sha256": "1fa45bf738f6792f43a2a5e3b251a21f8c58fe06ff0b7d3e91eeff209fbaecdb",
+      "sample_counts": {
+        "train": 21766,
+        "val": 4380,
+        "test": 4020
+      },
+      "test_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.056,
+        "accuracy": 0.8709,
+        "precision": 0.2237,
+        "recall": 0.5289,
+        "f1": 0.3144,
+        "brier_score": 0.0489,
+        "confusion_matrix": [
+          [
+            3382,
+            413
+          ],
+          [
+            106,
+            119
+          ]
+        ],
+        "roc_auc": 0.8131,
+        "pr_auc": 0.288,
+        "optimal_val_threshold": 0.2
+      },
+      "baseline_metrics": {
+        "n_samples": 4020,
+        "positive_rate": 0.056,
+        "accuracy": 0.944,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "brier_score": 0.0563,
+        "confusion_matrix": [
+          [
+            3795,
+            0
+          ],
+          [
+            225,
+            0
+          ]
+        ],
+        "roc_auc": 0.5,
+        "pr_auc": 0.056
+      }
+    },
+    {
+      "model_name": "wfp_india_monthly_price_regressor",
+      "version": "2.0.0",
+      "promotion_status": "RESEARCH_PROTOTYPE_PERSISTENCE_COMPETITIVE",
+      "algorithm": "random_forest_log_return_1m",
+      "training_dataset": "WFP / India Dept. of Consumer Affairs Food Prices (2010-2026-10-15, HDX CC BY-IGO)",
+      "artifact_path": "ml/models/wfp_india_monthly_price_regressor__2.0.0.joblib",
+      "artifact_size_kb": 19079.58,
+      "artifact_sha256": "6baa5a4588faabc8c2da7b46641a9debe9f32fa63fba4a1fb8ca7c4ef6e5706b",
+      "sample_counts": {
+        "train": 68303,
+        "val": 440,
+        "test": 840
+      },
+      "test_metrics": {
+        "mae": 1.4745,
+        "rmse": 3.1877,
+        "r2": 0.9918,
+        "mape_pct": 3.836,
+        "smape_pct": 3.889,
+        "residual_mean": 0.2036,
+        "residual_std": 3.1812,
+        "n_samples": 840,
+        "conformal_90_rel_halfwidth": 0.1382,
+        "conformal_90_coverage": 0.906
+      },
+      "baseline_metrics": {
+        "persistence": {
+          "name": "NaivePersistence (price_t0_inr_kg)",
+          "mae": 1.4195,
+          "rmse": 3.2433,
+          "r2": 0.9915,
+          "mape_pct": 3.77,
+          "smape_pct": 3.771,
+          "residual_mean": 0.1856,
+          "residual_std": 3.238,
+          "n_samples": 840
+        }
+      }
+    }
+  ],
+  "total_joblib_files": 26
+}

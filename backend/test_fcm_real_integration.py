@@ -523,6 +523,71 @@ class TestFCMRealIntegration(unittest.TestCase):
             self.db.query(models.UserModel).filter(models.UserModel.id == user.id).delete(synchronize_session=False)
             self.db.commit()
 
+    def test_10_http_error_classification_and_transient_retries(self):
+        """Verify 400/401/403 permanent handling vs bounded transient retries on 429/503."""
+        from unittest.mock import patch
+        from firebase_admin import exceptions as fb_exc
+        import services.fcm_service as fcm_mod
+
+        orig_init, orig_sim, orig_proj = (
+            fcm_mod._firebase_initialized,
+            fcm_mod._is_simulation_mode,
+            fcm_mod._configured_project_id,
+        )
+        try:
+            fcm_mod._firebase_initialized = True
+            fcm_mod._is_simulation_mode = False
+            fcm_mod._configured_project_id = "com-geopulse-app-1b5ef"
+
+            # 1. HTTP 400 InvalidArgumentError -> 'invalid_token', should_deactivate=True, NO retry
+            err_400 = fb_exc.InvalidArgumentError("The registration token is not a valid FCM registration token")
+            with patch.object(fcm_mod.messaging, "send", side_effect=err_400) as send_400:
+                res_400 = fcm_mod.send_fcm_notification("bad_tok_xyz_1234567890", "T", "B")
+                self.assertEqual(send_400.call_count, 1)
+                self.assertEqual(res_400["status"], "invalid_token")
+                self.assertTrue(res_400["should_deactivate"])
+                self.assertEqual(res_400["http_status"], 400)
+
+            # 2. HTTP 401 UnauthenticatedError -> 'auth_error', should_deactivate=False, NO retry
+            err_401 = fb_exc.UnauthenticatedError("Invalid OAuth token")
+            with patch.object(fcm_mod.messaging, "send", side_effect=err_401) as send_401:
+                res_401 = fcm_mod.send_fcm_notification("good_tok_xyz_1234567890", "T", "B")
+                self.assertEqual(send_401.call_count, 1)
+                self.assertEqual(res_401["status"], "auth_error")
+                self.assertFalse(res_401["should_deactivate"])
+                self.assertEqual(res_401["http_status"], 401)
+
+            # 3. HTTP 403 PermissionDeniedError -> 'permission_denied', should_deactivate=False, NO retry
+            err_403 = fb_exc.PermissionDeniedError("FCM API disabled")
+            with patch.object(fcm_mod.messaging, "send", side_effect=err_403) as send_403:
+                res_403 = fcm_mod.send_fcm_notification("good_tok_xyz_1234567890", "T", "B")
+                self.assertEqual(send_403.call_count, 1)
+                self.assertEqual(res_403["status"], "permission_denied")
+                self.assertFalse(res_403["should_deactivate"])
+
+            # 4. HTTP 503 UnavailableError -> transient retry succeeds on 2nd call
+            err_503 = fb_exc.UnavailableError("Backend timeout")
+            with patch("services.fcm_service.time.sleep") as mock_sleep, \
+                 patch.object(fcm_mod.messaging, "send", side_effect=[err_503, "projects/com-geopulse-app-1b5ef/messages/ok_retry"]) as send_503:
+                res_503 = fcm_mod.send_fcm_notification("good_tok_xyz_1234567890", "T", "B")
+                self.assertEqual(send_503.call_count, 2)
+                self.assertEqual(mock_sleep.call_count, 1)
+                self.assertEqual(res_503["status"], "sent")
+
+            # 5. Bounded retry stops after max attempts on persistent 429 QuotaExceededError
+            err_429 = fcm_mod.messaging.QuotaExceededError("Rate exceeded")
+            with patch("services.fcm_service.time.sleep") as mock_sleep2, \
+                 patch.object(fcm_mod.messaging, "send", side_effect=err_429) as send_429:
+                res_429 = fcm_mod.send_fcm_notification("good_tok_xyz_1234567890", "T", "B")
+                self.assertEqual(send_429.call_count, 3)
+                self.assertEqual(mock_sleep2.call_count, 2)
+                self.assertEqual(res_429["status"], "failed")
+                self.assertTrue(res_429["retryable"])
+        finally:
+            fcm_mod._firebase_initialized = orig_init
+            fcm_mod._is_simulation_mode = orig_sim
+            fcm_mod._configured_project_id = orig_proj
+
 
 if __name__ == "__main__":
     unittest.main()

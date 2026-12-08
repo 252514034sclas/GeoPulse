@@ -5,6 +5,9 @@ import com.geopulse.app.network.FieldDto
 import com.geopulse.app.network.GeoPulseApiService
 import com.geopulse.app.network.GeoPulseRepository
 import com.geopulse.app.network.UserSession
+import com.geopulse.app.notifications.GeoNotification
+import com.geopulse.app.notifications.GeoPulseFirebaseMessagingService
+import com.geopulse.app.notifications.NotificationRepository
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -304,5 +307,82 @@ class SecurityAndFieldIntegrityTest {
         }
         assertTrue(okOutcome is FieldCreateOutcome.Success)
         assertEquals("AGRICULTURAL", (okOutcome as FieldCreateOutcome.Success).field.landValidationStatus)
+    }
+
+    @Test
+    fun testPhase1NotificationIsolationAcrossAccountSwitchAndLogout() {
+        val farmerANotif = GeoNotification(
+            id = "901",
+            title = "Confidential Farmer A Field Alert",
+            message = "Irrigate North Plot tonight",
+            timestamp = "2026-12-07 09:00",
+            priority = "HIGH",
+            category = "Irrigation",
+            fieldId = 101
+        )
+
+        // Farmer B must never see Farmer A's cached notification list
+        val leakedToFarmerB = NotificationRepository.scopeNotificationsForUser(
+            items = listOf(farmerANotif),
+            cachedOwnerUserId = 1,
+            activeSessionUserId = 2,
+            isLoggedIn = true
+        )
+        assertTrue("Cross-account notifications must be dropped for Farmer B", leakedToFarmerB.isEmpty())
+
+        // Logged-out caller must never receive cached confidential notifications
+        val leakedWhenLoggedOut = NotificationRepository.scopeNotificationsForUser(
+            items = listOf(farmerANotif),
+            cachedOwnerUserId = 1,
+            activeSessionUserId = 1,
+            isLoggedIn = false
+        )
+        assertTrue("Logged-out state must return empty notifications", leakedWhenLoggedOut.isEmpty())
+
+        // Matching authenticated user receives own cached list
+        val ownedByFarmerA = NotificationRepository.scopeNotificationsForUser(
+            items = listOf(farmerANotif),
+            cachedOwnerUserId = 1,
+            activeSessionUserId = 1,
+            isLoggedIn = true
+        )
+        assertEquals(1, ownedByFarmerA.size)
+
+        // Read preference keys must be user-scoped rather than global
+        assertEquals("read_notification_ids_1", NotificationRepository.readIdsKeyForUser(1))
+        assertEquals("read_notification_ids_2", NotificationRepository.readIdsKeyForUser(2))
+    }
+
+    @Test
+    fun testPhase1LoggedOutAndCrossUserPushBlockedBeforeDisplay() {
+        // Logged-out device must drop incoming private push
+        assertFalse(
+            "Logged-out push must be rejected",
+            GeoPulseFirebaseMessagingService.shouldAcceptIncomingPush(
+                isLoggedIn = false,
+                sessionUserId = -1,
+                payloadTargetUserId = 1
+            )
+        )
+
+        // Push targeted at Farmer A must be rejected while Farmer B is signed in
+        assertFalse(
+            "Mismatched user_id push must be rejected",
+            GeoPulseFirebaseMessagingService.shouldAcceptIncomingPush(
+                isLoggedIn = true,
+                sessionUserId = 2,
+                payloadTargetUserId = 1
+            )
+        )
+
+        // Authenticated matching user is accepted cleanly
+        assertTrue(
+            "Matching authenticated user push must succeed",
+            GeoPulseFirebaseMessagingService.shouldAcceptIncomingPush(
+                isLoggedIn = true,
+                sessionUserId = 2,
+                payloadTargetUserId = 2
+            )
+        )
     }
 }

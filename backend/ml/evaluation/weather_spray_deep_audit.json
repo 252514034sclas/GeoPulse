@@ -1,0 +1,275 @@
+{
+  "audit_title": "Task 5 \u2014 Heavy-Rain & Spray Classifier Threshold, Calibration & Baseline Audit",
+  "weather_heavy_rain_48h_classifier": {
+    "dataset": "weather_risk_forecast.csv",
+    "n_test_2026": 4020,
+    "positive_rate": 0.056,
+    "pr_auc": 0.288,
+    "brier_score": 0.0489,
+    "deterministic_baseline": {
+      "rule": "Rain_today >= 10mm deterministic persistence trigger",
+      "precision": 0.2755,
+      "recall": 0.3244,
+      "f1": 0.298
+    },
+    "threshold_sweep": [
+      {
+        "threshold": 0.1,
+        "precision": 0.1201,
+        "recall_positive_class": 0.7956,
+        "f1": 0.2087,
+        "flagged_pct": 37.06
+      },
+      {
+        "threshold": 0.15,
+        "precision": 0.168,
+        "recall_positive_class": 0.6622,
+        "f1": 0.268,
+        "flagged_pct": 22.06
+      },
+      {
+        "threshold": 0.2,
+        "precision": 0.2237,
+        "recall_positive_class": 0.5289,
+        "f1": 0.3144,
+        "flagged_pct": 13.23
+      },
+      {
+        "threshold": 0.25,
+        "precision": 0.2909,
+        "recall_positive_class": 0.4267,
+        "f1": 0.3459,
+        "flagged_pct": 8.21
+      },
+      {
+        "threshold": 0.3,
+        "precision": 0.3333,
+        "recall_positive_class": 0.3156,
+        "f1": 0.3242,
+        "flagged_pct": 5.3
+      },
+      {
+        "threshold": 0.4,
+        "precision": 0.4464,
+        "recall_positive_class": 0.2222,
+        "f1": 0.2967,
+        "flagged_pct": 2.79
+      },
+      {
+        "threshold": 0.5,
+        "precision": 0.6429,
+        "recall_positive_class": 0.16,
+        "f1": 0.2562,
+        "flagged_pct": 1.39
+      }
+    ],
+    "per_hub_pr_auc": [
+      {
+        "hub_id": "ap_guntur",
+        "n": 335,
+        "pos_rate": 0.0299,
+        "pr_auc": 0.1335
+      },
+      {
+        "hub_id": "mh_nagpur",
+        "n": 335,
+        "pos_rate": 0.0687,
+        "pr_auc": 0.602
+      },
+      {
+        "hub_id": "pb_ludhiana",
+        "n": 335,
+        "pos_rate": 0.0269,
+        "pr_auc": 0.0823
+      },
+      {
+        "hub_id": "tn_coimbatore",
+        "n": 335,
+        "pos_rate": 0.0806,
+        "pr_auc": 0.2557
+      },
+      {
+        "hub_id": "tn_erode",
+        "n": 335,
+        "pos_rate": 0.0567,
+        "pr_auc": 0.3839
+      },
+      {
+        "hub_id": "tn_madurai",
+        "n": 335,
+        "pos_rate": 0.0657,
+        "pr_auc": 0.3056
+      },
+      {
+        "hub_id": "tn_salem",
+        "n": 335,
+        "pos_rate": 0.0478,
+        "pr_auc": 0.3937
+      },
+      {
+        "hub_id": "tn_thanjavur",
+        "n": 335,
+        "pos_rate": 0.0627,
+        "pr_auc": 0.3134
+      },
+      {
+        "hub_id": "tn_tirunelveli",
+        "n": 335,
+        "pos_rate": 0.0537,
+        "pr_auc": 0.2338
+      },
+      {
+        "hub_id": "tn_tiruppur",
+        "n": 335,
+        "pos_rate": 0.0657,
+        "pr_auc": 0.3569
+      },
+      {
+        "hub_id": "tn_trichy",
+        "n": 335,
+        "pos_rate": 0.0567,
+        "pr_auc": 0.2638
+      },
+      {
+        "hub_id": "tn_vellore",
+        "n": 335,
+        "pos_rate": 0.0567,
+        "pr_auc": 0.3913
+      }
+    ],
+    "safety_decision": "Down-graded to RESEARCH_PROTOTYPE_LOW_PRECISION: rare-event PR-AUC (<0.35) confirms daily ERA5 synoptic features cannot reliably trigger/clear hazardous storm/spray events; live NWP forecasts + Stull Delta-T rules remain authoritative."
+  },
+  "spray_morning_window_classifier": {
+    "dataset": "morning_spray_window.csv",
+    "n_test_2026": 4008,
+    "positive_rate": 0.0432,
+    "pr_auc": 0.3172,
+    "brier_score": 0.0344,
+    "deterministic_baseline": {
+      "rule": "Clear low-gust persistence trigger (gust < 20 km/h & rain < 1mm)",
+      "precision": 0.5085,
+      "recall": 0.1734,
+      "f1": 0.2586
+    },
+    "threshold_sweep": [
+      {
+        "threshold": 0.1,
+        "precision": 0.2388,
+        "recall_positive_class": 0.6185,
+        "f1": 0.3446,
+        "flagged_pct": 11.18
+      },
+      {
+        "threshold": 0.15,
+        "precision": 0.2776,
+        "recall_positive_class": 0.5376,
+        "f1": 0.3661,
+        "flagged_pct": 8.36
+      },
+      {
+        "threshold": 0.2,
+        "precision": 0.316,
+        "recall_positive_class": 0.4913,
+        "f1": 0.3846,
+        "flagged_pct": 6.71
+      },
+      {
+        "threshold": 0.25,
+        "precision": 0.3399,
+        "recall_positive_class": 0.3988,
+        "f1": 0.367,
+        "flagged_pct": 5.06
+      },
+      {
+        "threshold": 0.3,
+        "precision": 0.3642,
+        "recall_positive_class": 0.3179,
+        "f1": 0.3395,
+        "flagged_pct": 3.77
+      },
+      {
+        "threshold": 0.4,
+        "precision": 0.4247,
+        "recall_positive_class": 0.1792,
+        "f1": 0.252,
+        "flagged_pct": 1.82
+      },
+      {
+        "threshold": 0.5,
+        "precision": 0.5,
+        "recall_positive_class": 0.0867,
+        "f1": 0.1478,
+        "flagged_pct": 0.75
+      }
+    ],
+    "per_hub_pr_auc": [
+      {
+        "hub_id": "ap_guntur",
+        "n": 334,
+        "pos_rate": 0.0419,
+        "pr_auc": 0.3187
+      },
+      {
+        "hub_id": "mh_nagpur",
+        "n": 334,
+        "pos_rate": 0.0629,
+        "pr_auc": 0.3363
+      },
+      {
+        "hub_id": "pb_ludhiana",
+        "n": 334,
+        "pos_rate": 0.1317,
+        "pr_auc": 0.4255
+      },
+      {
+        "hub_id": "tn_erode",
+        "n": 334,
+        "pos_rate": 0.0449,
+        "pr_auc": 0.2347
+      },
+      {
+        "hub_id": "tn_madurai",
+        "n": 334,
+        "pos_rate": 0.0299,
+        "pr_auc": 0.2648
+      },
+      {
+        "hub_id": "tn_salem",
+        "n": 334,
+        "pos_rate": 0.0299,
+        "pr_auc": 0.4042
+      },
+      {
+        "hub_id": "tn_thanjavur",
+        "n": 334,
+        "pos_rate": 0.0509,
+        "pr_auc": 0.2771
+      },
+      {
+        "hub_id": "tn_tirunelveli",
+        "n": 334,
+        "pos_rate": 0.018,
+        "pr_auc": 0.1531
+      },
+      {
+        "hub_id": "tn_tiruppur",
+        "n": 334,
+        "pos_rate": 0.0449,
+        "pr_auc": 0.6274
+      },
+      {
+        "hub_id": "tn_trichy",
+        "n": 334,
+        "pos_rate": 0.0299,
+        "pr_auc": 0.2874
+      },
+      {
+        "hub_id": "tn_vellore",
+        "n": 334,
+        "pos_rate": 0.0329,
+        "pr_auc": 0.2679
+      }
+    ],
+    "safety_decision": "Down-graded to RESEARCH_PROTOTYPE_LOW_PRECISION: rare-event PR-AUC (<0.35) confirms daily ERA5 synoptic features cannot reliably trigger/clear hazardous storm/spray events; live NWP forecasts + Stull Delta-T rules remain authoritative."
+  }
+}

@@ -62,7 +62,7 @@ def send_password_reset_email(
     message["To"] = to_email
     message.set_content(
         "A password reset was requested for your GeoPulse account.\n\n"
-        f"Open this link within 60 minutes to choose a new password:\n{reset_url}\n\n"
+        f"Open this link within 30 minutes to choose a new password:\n{reset_url}\n\n"
         "If you did not request this, you can ignore this message; your current password remains valid.\n"
     )
 

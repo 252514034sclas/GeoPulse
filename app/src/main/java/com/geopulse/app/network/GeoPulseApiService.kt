@@ -205,4 +205,19 @@ interface GeoPulseApiService {
         @Query("commodity") commodity: String? = "Paddy",
         @Query("field_id") fieldId: Int? = null
     ): Response<MarketGuidanceDto>
+
+    @GET("api/v1/intelligence/yield-estimate/{field_id}")
+    suspend fun getYieldEstimate(
+        @Path("field_id") fieldId: Int
+    ): Response<YieldEstimateDto>
+
+    @GET("api/v1/intelligence/crop-recommendation")
+    suspend fun getCropRecommendation(
+        @Query("field_id") fieldId: Int
+    ): Response<Map<String, Any>>
+
+    @GET("api/v1/intelligence/weather-risks")
+    suspend fun getWeatherRisks(
+        @Query("field_id") fieldId: Int
+    ): Response<Map<String, Any>>
 }

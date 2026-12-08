@@ -1,0 +1,333 @@
+{
+  "engine": "soil_moisture_and_irrigation_t+1d",
+  "algorithm": "random_forest_moisture_balance_delta",
+  "promotion_status": "APPROVED_PRODUCTION_REANALYSIS",
+  "training_dataset": "Open-Meteo ERA5-Land Historical Hydrology & Weather (2020-2026, 12 Indian Agro-Climatic Hubs)",
+  "dataset_license": "Open-Meteo / Copernicus C3S ERA5-Land (CC BY 4.0)",
+  "split_strategy": "Strict chronological holdout (<=2024 train, 2025 val, 2026 test) + 12-Hub Leave-One-Hub-Out",
+  "sample_counts": {
+    "train": 21766,
+    "val": 4380,
+    "test": 3984
+  },
+  "target_variable": "target_sm_root_t1 (ERA5-Land ECMWF HTESSEL 7-28 cm reanalysis m3/m3; NOT physical field TDR probe)",
+  "features": [
+    "latitude",
+    "longitude",
+    "doy_sin",
+    "doy_cos",
+    "temperature_2m_max",
+    "temperature_2m_min",
+    "temperature_2m_mean",
+    "temp_range_c",
+    "relative_humidity_2m_mean",
+    "precipitation_sum",
+    "et0_fao_evapotranspiration",
+    "wind_speed_10m_max",
+    "wind_gusts_10m_max",
+    "shortwave_radiation_sum",
+    "vapour_pressure_deficit_max",
+    "soil_moisture_0_to_7cm_mean",
+    "soil_moisture_7_to_28cm_mean",
+    "sm_root_lag1",
+    "sm_root_lag3",
+    "sm_root_lag7",
+    "sm_surf_lag1",
+    "rain_3d",
+    "rain_7d",
+    "rain_14d",
+    "et0_3d",
+    "et0_7d",
+    "water_balance_7d",
+    "temp_mean_7d",
+    "tmax_3d",
+    "vpd_3d",
+    "rh_3d",
+    "wind_3d",
+    "hub_id"
+  ],
+  "baseline_persistence": {
+    "name": "Persistence (current root-zone sm)",
+    "mae": 0.0055,
+    "rmse": 0.0107,
+    "r2": 0.9789,
+    "mape_pct": 2.434,
+    "smape_pct": 2.466,
+    "residual_mean": 0.0002,
+    "residual_std": 0.0107,
+    "n_samples": 3984
+  },
+  "candidate_validation_metrics": {
+    "ridge": {
+      "mae": 0.0076,
+      "rmse": 0.0112,
+      "r2": 0.9805,
+      "mape_pct": 3.657,
+      "smape_pct": 3.718,
+      "residual_mean": 0.0035,
+      "residual_std": 0.0106,
+      "n_samples": 4380
+    },
+    "random_forest": {
+      "mae": 0.0056,
+      "rmse": 0.0099,
+      "r2": 0.9848,
+      "mape_pct": 2.485,
+      "smape_pct": 2.486,
+      "residual_mean": -0.0,
+      "residual_std": 0.0099,
+      "n_samples": 4380
+    },
+    "lightgbm": {
+      "mae": 0.0056,
+      "rmse": 0.0098,
+      "r2": 0.985,
+      "mape_pct": 2.449,
+      "smape_pct": 2.453,
+      "residual_mean": 0.0002,
+      "residual_std": 0.0098,
+      "n_samples": 4380
+    },
+    "xgboost": {
+      "mae": 0.0057,
+      "rmse": 0.0099,
+      "r2": 0.9847,
+      "mape_pct": 2.54,
+      "smape_pct": 2.541,
+      "residual_mean": -0.0,
+      "residual_std": 0.0099,
+      "n_samples": 4380
+    }
+  },
+  "test_metrics": {
+    "mae": 0.005,
+    "rmse": 0.009,
+    "r2": 0.9852,
+    "mape_pct": 2.371,
+    "smape_pct": 2.377,
+    "residual_mean": 0.0005,
+    "residual_std": 0.009,
+    "n_samples": 3984,
+    "conformal_90_halfwidth_m3": 0.0135,
+    "conformal_90_coverage": 0.9109
+  },
+  "seasonal_test_metrics_2026": {
+    "NE_Monsoon_Post": {
+      "mae": 0.0072,
+      "rmse": 0.0119,
+      "r2": 0.9703,
+      "mape_pct": 2.699,
+      "smape_pct": 2.708,
+      "residual_mean": 0.0006,
+      "residual_std": 0.0118,
+      "n_samples": 708
+    },
+    "SW_Monsoon": {
+      "mae": 0.0056,
+      "rmse": 0.0093,
+      "r2": 0.9854,
+      "mape_pct": 2.704,
+      "smape_pct": 2.711,
+      "residual_mean": 0.0005,
+      "residual_std": 0.0093,
+      "n_samples": 1464
+    },
+    "Summer_PreMonsoon": {
+      "mae": 0.0037,
+      "rmse": 0.0074,
+      "r2": 0.9832,
+      "mape_pct": 2.09,
+      "smape_pct": 2.108,
+      "residual_mean": 0.0009,
+      "residual_std": 0.0073,
+      "n_samples": 1104
+    },
+    "Winter": {
+      "mae": 0.0033,
+      "rmse": 0.0071,
+      "r2": 0.9875,
+      "mape_pct": 1.793,
+      "smape_pct": 1.774,
+      "residual_mean": -0.0003,
+      "residual_std": 0.0071,
+      "n_samples": 708
+    }
+  },
+  "loho_spatial_summary": {
+    "hubs_evaluated": 12,
+    "mean_ml_mae": 0.0056,
+    "mean_pers_mae": 0.0061,
+    "per_hub": {
+      "ap_guntur": {
+        "mae": 0.0073,
+        "rmse": 0.0121,
+        "r2": 0.9625,
+        "mape_pct": 2.195,
+        "smape_pct": 2.221,
+        "residual_mean": 0.0035,
+        "residual_std": 0.0116,
+        "n_samples": 697,
+        "pers_mae": 0.0066
+      },
+      "mh_nagpur": {
+        "mae": 0.0048,
+        "rmse": 0.0072,
+        "r2": 0.9771,
+        "mape_pct": 1.461,
+        "smape_pct": 1.465,
+        "residual_mean": 0.0024,
+        "residual_std": 0.0068,
+        "n_samples": 697,
+        "pers_mae": 0.003
+      },
+      "pb_ludhiana": {
+        "mae": 0.0062,
+        "rmse": 0.0107,
+        "r2": 0.9558,
+        "mape_pct": 2.724,
+        "smape_pct": 2.712,
+        "residual_mean": -0.0003,
+        "residual_std": 0.0107,
+        "n_samples": 697,
+        "pers_mae": 0.0062
+      },
+      "tn_coimbatore": {
+        "mae": 0.0048,
+        "rmse": 0.0082,
+        "r2": 0.979,
+        "mape_pct": 2.604,
+        "smape_pct": 2.597,
+        "residual_mean": 0.0002,
+        "residual_std": 0.0082,
+        "n_samples": 697,
+        "pers_mae": 0.0056
+      },
+      "tn_erode": {
+        "mae": 0.0051,
+        "rmse": 0.009,
+        "r2": 0.9676,
+        "mape_pct": 2.724,
+        "smape_pct": 2.714,
+        "residual_mean": 0.0001,
+        "residual_std": 0.009,
+        "n_samples": 697,
+        "pers_mae": 0.0057
+      },
+      "tn_madurai": {
+        "mae": 0.0046,
+        "rmse": 0.0085,
+        "r2": 0.9758,
+        "mape_pct": 2.485,
+        "smape_pct": 2.486,
+        "residual_mean": 0.0,
+        "residual_std": 0.0085,
+        "n_samples": 697,
+        "pers_mae": 0.0054
+      },
+      "tn_salem": {
+        "mae": 0.0062,
+        "rmse": 0.0105,
+        "r2": 0.9646,
+        "mape_pct": 3.054,
+        "smape_pct": 3.069,
+        "residual_mean": 0.0006,
+        "residual_std": 0.0104,
+        "n_samples": 697,
+        "pers_mae": 0.0072
+      },
+      "tn_thanjavur": {
+        "mae": 0.0064,
+        "rmse": 0.0107,
+        "r2": 0.9695,
+        "mape_pct": 2.462,
+        "smape_pct": 2.49,
+        "residual_mean": 0.0015,
+        "residual_std": 0.0106,
+        "n_samples": 697,
+        "pers_mae": 0.0079
+      },
+      "tn_tirunelveli": {
+        "mae": 0.0049,
+        "rmse": 0.0091,
+        "r2": 0.9851,
+        "mape_pct": 2.448,
+        "smape_pct": 2.453,
+        "residual_mean": 0.0003,
+        "residual_std": 0.0091,
+        "n_samples": 697,
+        "pers_mae": 0.0068
+      },
+      "tn_tiruppur": {
+        "mae": 0.0048,
+        "rmse": 0.0078,
+        "r2": 0.9752,
+        "mape_pct": 2.613,
+        "smape_pct": 2.625,
+        "residual_mean": 0.0007,
+        "residual_std": 0.0078,
+        "n_samples": 697,
+        "pers_mae": 0.0053
+      },
+      "tn_trichy": {
+        "mae": 0.005,
+        "rmse": 0.0082,
+        "r2": 0.9823,
+        "mape_pct": 2.223,
+        "smape_pct": 2.239,
+        "residual_mean": 0.0011,
+        "residual_std": 0.0081,
+        "n_samples": 697,
+        "pers_mae": 0.0063
+      },
+      "tn_vellore": {
+        "mae": 0.0066,
+        "rmse": 0.0117,
+        "r2": 0.9714,
+        "mape_pct": 2.994,
+        "smape_pct": 3.018,
+        "residual_mean": -0.0001,
+        "residual_std": 0.0117,
+        "n_samples": 697,
+        "pers_mae": 0.0077
+      }
+    }
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "num__precipitation_sum",
+      "importance_share": 0.3361
+    },
+    {
+      "feature": "num__sm_root_lag1",
+      "importance_share": 0.0882
+    },
+    {
+      "feature": "num__soil_moisture_0_to_7cm_mean",
+      "importance_share": 0.0575
+    },
+    {
+      "feature": "num__rain_14d",
+      "importance_share": 0.0467
+    },
+    {
+      "feature": "num__soil_moisture_7_to_28cm_mean",
+      "importance_share": 0.0435
+    },
+    {
+      "feature": "num__sm_root_lag3",
+      "importance_share": 0.0397
+    }
+  ],
+  "geographic_applicability": "India 12 agro-climatic hubs (9 Tamil Nadu zones + Andhra Pradesh, Punjab, Maharashtra)",
+  "crop_applicability": "Crop-independent soil hydrology (feeds into crop-specific FAO-56 IrrigationEngine limits)",
+  "intended_use": "Short-range (1-day) ERA5-Land reanalysis soil moisture forecast paired with FAO-56 physical constraints",
+  "prohibited_use": "MUST NEVER label ERA5-Land reanalysis estimates as physical in-situ soil sensor / TDR measurements",
+  "known_limitations": [
+    "Calibrated strictly against ERA5-Land reanalysis because GeoPulse DB has 0 verified field soil probes.",
+    "Unlogged local canal/borewell irrigation applications are invisible to ~9-11 km ERA5-Land reanalysis."
+  ],
+  "model_name": "soil_moisture_root_t1_regressor",
+  "version": "2.0.0",
+  "artifact_path": "ml/models/soil_moisture_root_t1_regressor__2.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:31:46.070260+00:00"
+}

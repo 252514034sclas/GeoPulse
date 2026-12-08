@@ -1,0 +1,20 @@
+{
+  "model_name": "disease_pest_intelligence",
+  "engine": "disease_and_pest",
+  "version": "1.0.0-pipeline",
+  "algorithm": "DataPipelineValidated (PlantVillage CC0 112 verified images; Clinical Field Diagnosis DISABLED)",
+  "promotion_status": "DATA_PIPELINE_VALIDATED_DIAGNOSIS_DISABLED",
+  "training_dataset": "PlantVillage-Color CC0-1.0 (112 SHA-256 deduplicated images across 7 Corn/Tomato classes); 0 Indian field photos in GeoPulse DB",
+  "dataset_license": "CC0 1.0 Universal (Public Domain)",
+  "training_period": "Pending Indian paddy/cotton/groundnut smartphone field photo validation",
+  "target_variable": "Confirmed crop disease/pest diagnosis class",
+  "geographic_applicability": "N/A (clinical ML disabled)",
+  "crop_applicability": "Pipeline verified on Corn & Tomato benchmarks; Indian staple field validation pending",
+  "intended_use": "Harvest verified pest_sighting / pest_disease logs and image batches via ingest_disease.py",
+  "prohibited_use": "NEVER fabricate disease labels or enable unvalidated clinical disease diagnosis in production",
+  "known_limitations": [
+    "PlantVillage images use controlled studio leaf backgrounds and exclude Indian paddy/cotton field lighting.",
+    "Environmental risk warnings (temperature/RH/rain wetness) are explicitly separated from visual disease diagnosis."
+  ],
+  "saved_at_utc": "2026-12-08T04:35:09.364743+00:00"
+}

@@ -44,6 +44,11 @@ def calculate_fertilizer_dosage(
         base_urea = 90.0
         base_dap = 45.0
         base_mop = 40.0
+    elif "banana" in crop_lower:
+        # Banana is a heavy nitrogen & potassium feeder (~180:40:280 kg/ha / TNAU horticultural guide)
+        base_urea = 135.0
+        base_dap = 35.0
+        base_mop = 185.0
     else:
         base_urea = 40.0
         base_dap = 30.0

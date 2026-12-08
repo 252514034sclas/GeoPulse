@@ -58,14 +58,23 @@ def evaluate_spray_safety(
         cautions.append(f"Low humidity ({humidity_pct:.0f}%) accelerates droplet evaporation before plant absorption.")
         cautions_ta.append(f"குறைந்த ஈரப்பதம் ({humidity_pct:.0f}%) இலைகள் உறிஞ்சுவதற்கு முன்பே மருந்து ஆவியாக வழிவகுக்கும்.")
 
+    op_labels_ta = {
+        "foliar_nutrient": "இலைவழி ஊட்டச்சத்து",
+        "fungicide": "பூஞ்சாணக் கொல்லி",
+        "herbicide": "களைக்கொல்லி",
+        "insecticide": "பூச்சிக்கொல்லி",
+    }
+    op_en = operation_type.replace('_', ' ').title()
+    op_ta = op_labels_ta.get(operation_type.lower(), "இலைவழி தெளிப்பு")
+
     if is_safe:
         verdict = f"Safe Spraying Window Open for {crop_type.title()}: Weather is favorable for {operation_type.replace('_', ' ')}."
-        verdict_ta = f"{crop_type.title()} பயிருக்கு தெளிப்புக்கான சாதகமான சூழல்: {operation_type.replace('_', ' ')} பணிக்கு வானிலை உகந்தது."
+        verdict_ta = f"{crop_type.title()} பயிருக்கு தெளிப்புக்கான சாதகமான சூழல்: {op_ta} பணிக்கு வானிலை உகந்தது."
         recommended_hours = ["06:00 AM - 09:30 AM", "04:30 PM - 06:45 PM"]
         recommended_hours_ta = ["காலை 06:00 - 09:30", "மாலை 04:30 - 06:45"]
     else:
-        verdict = f"Unsafe for Spraying ({operation_type.replace('_', ' ').title()}): Postpone application to prevent drift or loss."
-        verdict_ta = f"தெளிப்புக்கு உகந்த நேரமல்ல ({operation_type.replace('_', ' ').title()}): மருந்து விரயம் அல்லது காற்றில் அடித்துச் செல்லப்படுவதைத் தவிர்க்க ஒத்திவைக்கவும்."
+        verdict = f"Unsafe for Spraying ({op_en}): Postpone application to prevent drift or loss."
+        verdict_ta = f"தெளிப்புக்கு உகந்த நேரமல்ல ({op_ta}): மருந்து விரயம் அல்லது காற்றில் அடித்துச் செல்லப்படுவதைத் தவிர்க்க ஒத்திவைக்கவும்."
         recommended_hours = ["Next Window: Tomorrow 06:00 AM - 08:30 AM (Calm Wind)"]
         recommended_hours_ta = ["அடுத்த உகந்த நேரம்: நாளை காலை 06:00 - 08:30 (மிதமான காற்று)"]
 

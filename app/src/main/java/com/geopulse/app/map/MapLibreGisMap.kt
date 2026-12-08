@@ -119,6 +119,7 @@ fun MapLibreGisMap(
 
     // Helper to redraw all parcel boundaries and active drawing onto the MapLibre map
     fun syncMapAnnotations(map: MapLibreMap) {
+        if (map.style == null) return
         // Clear previous annotations
         renderedPolygons.forEach { map.removePolygon(it) }
         renderedPolygons.clear()
@@ -129,58 +130,95 @@ fun MapLibreGisMap(
 
         // 1. Render all saved field parcels
         zones.forEach { zone ->
-            val points = zone.geoPoints
-            if (points.size >= 3) {
+            val cleanPoints = GeospatialMath.sanitizeOpenRing(zone.geoPoints)
+            if (cleanPoints.size >= 3) {
                 val isSelected = zone.id == selectedZone?.id
-                val fillColor = if (isSelected) {
-                    AndroidColor.argb(120, 129, 199, 132) // Translucent Lime
-                } else {
-                    AndroidColor.argb(80, 46, 125, 50)   // Translucent Forest Green
-                }
-                val strokeColor = if (isSelected) AndroidColor.WHITE else AndroidColor.parseColor("#81C784")
+                val selfIntersects = GeospatialMath.hasSelfIntersection(cleanPoints)
 
-                val polygon = map.addPolygon(
-                    PolygonOptions()
-                        .addAll(points)
-                        .fillColor(fillColor)
-                        .strokeColor(strokeColor)
-                )
-                renderedPolygons.add(polygon)
+                if (!selfIntersects) {
+                    val fillColor = if (isSelected) {
+                        AndroidColor.argb(110, 129, 199, 132) // Translucent Lime
+                    } else {
+                        AndroidColor.argb(70, 46, 125, 50)   // Translucent Forest Green
+                    }
+                    val strokeColor = if (isSelected) AndroidColor.WHITE else AndroidColor.parseColor("#81C784")
+
+                    val polygon = map.addPolygon(
+                        PolygonOptions()
+                            .addAll(cleanPoints)
+                            .fillColor(fillColor)
+                            .strokeColor(strokeColor)
+                    )
+                    renderedPolygons.add(polygon)
+
+                    val outline = map.addPolyline(
+                        PolylineOptions()
+                            .addAll(cleanPoints + cleanPoints.first())
+                            .color(strokeColor)
+                            .width(if (isSelected) 3.0f else 2.0f)
+                    )
+                    renderedPolylines.add(outline)
+                } else {
+                    // Preserve exact user boundary edges without earcut bowtie triangle distortion
+                    val warningOutline = map.addPolyline(
+                        PolylineOptions()
+                            .addAll(cleanPoints + cleanPoints.first())
+                            .color(AndroidColor.parseColor("#FFB300"))
+                            .width(3.2f)
+                    )
+                    renderedPolylines.add(warningOutline)
+                }
 
                 // Place Centroid pin with field label
-                val centroid = GeospatialMath.getCentroid(points)
+                val centroid = GeospatialMath.getCentroid(cleanPoints)
                 val marker = map.addMarker(
                     MarkerOptions()
                         .position(centroid)
                         .title(zone.name)
-                        .snippet("${zone.acreage} · ${zone.crop}")
+                        .snippet(
+                            if (selfIntersects) "${zone.acreage} · Redraw crossing boundary"
+                            else "${zone.acreage} · ${zone.crop}"
+                        )
                 )
                 renderedMarkers.add(marker)
             }
         }
 
         // 2. Render active drawing points & connecting lines if in drawing mode
-        if (drawnPoints.isNotEmpty()) {
-            if (drawnPoints.size >= 3) {
+        val cleanDrawn = GeospatialMath.sanitizeOpenRing(drawnPoints)
+        if (cleanDrawn.isNotEmpty()) {
+            val drawSelfIntersects = GeospatialMath.hasSelfIntersection(cleanDrawn)
+            if (cleanDrawn.size >= 3 && !drawSelfIntersects) {
                 val previewPolygon = map.addPolygon(
                     PolygonOptions()
-                        .addAll(drawnPoints)
-                        .fillColor(AndroidColor.argb(90, 255, 207, 85)) // Translucent Gold
+                        .addAll(cleanDrawn)
+                        .fillColor(AndroidColor.argb(85, 255, 207, 85)) // Translucent Gold
                         .strokeColor(AndroidColor.parseColor("#FFCF55"))
                 )
                 renderedPolygons.add(previewPolygon)
-            } else if (drawnPoints.size == 2) {
+
+                val outline = map.addPolyline(
+                    PolylineOptions()
+                        .addAll(cleanDrawn + cleanDrawn.first())
+                        .color(AndroidColor.parseColor("#FFCF55"))
+                        .width(3.0f)
+                )
+                renderedPolylines.add(outline)
+            } else if (cleanDrawn.size >= 2) {
                 val polyline = map.addPolyline(
                     PolylineOptions()
-                        .addAll(drawnPoints)
-                        .color(AndroidColor.parseColor("#FFCF55"))
+                        .addAll(if (cleanDrawn.size >= 3) cleanDrawn + cleanDrawn.first() else cleanDrawn)
+                        .color(
+                            if (drawSelfIntersects) AndroidColor.parseColor("#FF5252")
+                            else AndroidColor.parseColor("#FFCF55")
+                        )
                         .width(3.0f)
                 )
                 renderedPolylines.add(polyline)
             }
 
             // Draw vertex handles
-            drawnPoints.forEachIndexed { idx, pt ->
+            cleanDrawn.forEachIndexed { idx, pt ->
                 val marker = map.addMarker(
                     MarkerOptions()
                         .position(pt)
@@ -206,7 +244,9 @@ fun MapLibreGisMap(
     // Effect: Sync annotations whenever zones, selectedZone, or drawnPoints change
     LaunchedEffect(zones, selectedZone, drawnPoints, mapLibreMapInstance) {
         val map = mapLibreMapInstance ?: return@LaunchedEffect
-        syncMapAnnotations(map)
+        map.getStyle {
+            syncMapAnnotations(map)
+        }
     }
 
     // Effect: Animate camera to selected field boundary
@@ -275,6 +315,8 @@ fun MapLibreGisMap(
                         map.uiSettings.isCompassEnabled = true
                         map.uiSettings.isAttributionEnabled = false // Custom attribution rendered in Compose
                         map.uiSettings.isLogoEnabled = false
+                        // Cap zoom within Esri World Imagery reliable coverage to avoid blank raster tiles
+                        map.setMaxZoomPreference(16.5)
 
                         // Set initial camera to primary agricultural coordinates (Chennai Delta / Farm)
                         val initialCenter = selectedZone?.geoPoints?.let { GeospatialMath.getCentroid(it) }
@@ -297,14 +339,15 @@ fun MapLibreGisMap(
                                 currentOnMapTapped(latLng)
                                 true
                             } else {
-                                // Find if a saved field parcel was tapped
+                                // Exact ray-casting point-in-polygon hit test with close centroid pin fallback
                                 val clickedZone = currentZones.firstOrNull { zone ->
-                                    val pts = zone.geoPoints
+                                    val pts = GeospatialMath.sanitizeOpenRing(zone.geoPoints)
                                     if (pts.size >= 3) {
-                                        val centroid = GeospatialMath.getCentroid(pts)
-                                        // Approximate proximity to centroid or boundary
-                                        kotlin.math.abs(centroid.latitude - latLng.latitude) < 0.01 &&
-                                                kotlin.math.abs(centroid.longitude - latLng.longitude) < 0.01
+                                        GeospatialMath.isPointInPolygon(latLng, pts) || run {
+                                            val centroid = GeospatialMath.getCentroid(pts)
+                                            kotlin.math.abs(centroid.latitude - latLng.latitude) < 0.002 &&
+                                                kotlin.math.abs(centroid.longitude - latLng.longitude) < 0.002
+                                        }
                                     } else false
                                 }
                                 if (clickedZone != null) {

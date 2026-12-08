@@ -34,6 +34,7 @@ gradle-app.setting
 .idea/usage.statistics.xml
 .idea/shelf/
 .idea/sonarlint/
+.vscode/
 
 # ------------------------------------------------------------------------------
 # 3. Android Keystores & Signing Secrets (NEVER COMMIT)
@@ -75,6 +76,9 @@ htmlcov/
 backend/.env
 *.env.local
 *.env.production
+*firebase-admin*.json
+*service-account*.json
+*service_account*.json
 !.env.example
 !backend/.env.example
 
@@ -111,6 +115,9 @@ web/
 # ------------------------------------------------------------------------------
 backend/data/
 backend/raster_cache/
+backend/.venv-ml/
+backend/ml/datasets/raw/
+backend/ml/datasets/processed/
 *.zip
 *.tif
 *.tiff

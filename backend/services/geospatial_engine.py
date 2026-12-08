@@ -2,6 +2,7 @@ import math
 from typing import Dict, Any, List, Tuple, Optional
 from shapely.geometry import Polygon, Point, mapping
 from shapely import wkt
+from shapely.validation import explain_validity
 import json
 
 class GeospatialEngine:
@@ -13,21 +14,35 @@ class GeospatialEngine:
 
     @staticmethod
     def parse_polygon(wkt_or_geojson: str) -> Polygon:
-        """Parse WKT or GeoJSON string into a Shapely Polygon."""
+        """Parse WKT or GeoJSON string into a valid, non-empty Shapely Polygon."""
         text = wkt_or_geojson.strip()
         if text.startswith("{"):
             data = json.loads(text)
             geom_type = data.get("type", "")
             if geom_type == "Polygon":
                 coords = data.get("coordinates", [[]])[0]
-                return Polygon(coords)
+                poly = Polygon(coords)
             elif geom_type == "Feature":
                 coords = data.get("geometry", {}).get("coordinates", [[]])[0]
-                return Polygon(coords)
+                poly = Polygon(coords)
             else:
                 raise ValueError(f"Unsupported GeoJSON geometry type: {geom_type}")
         else:
-            return wkt.loads(text)
+            poly = wkt.loads(text)
+
+        if not isinstance(poly, Polygon) or poly.is_empty:
+            raise ValueError("Boundary must be a non-empty polygon geometry.")
+        if len(poly.exterior.coords) < 4:
+            raise ValueError("Boundary polygon must have at least 3 distinct corners.")
+        if not poly.is_valid:
+            reason = explain_validity(poly)
+            raise ValueError(
+                f"Boundary lines cross or form an invalid polygon ({reason}). "
+                "Please redraw your field border without intersecting edges."
+            )
+        if poly.area <= 0.0:
+            raise ValueError("Boundary encloses zero surface area. Please mark a wider field parcel.")
+        return poly
 
     @staticmethod
     def calculate_geodesic_area(polygon: Polygon) -> Dict[str, float]:

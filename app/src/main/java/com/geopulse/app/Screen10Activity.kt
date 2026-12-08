@@ -69,10 +69,15 @@ class Screen10Activity : ComponentActivity() {
                                 Button(
                                     onClick = {
                                         showLogoutDialog = false
-                                        startActivity(Intent(this@Screen10Activity, LoginActivity::class.java).apply {
-                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                                        })
-                                        finish()
+                                        com.geopulse.app.notifications.GeoPulseFirebaseMessagingService.unregisterDeviceWithBackend(
+                                            this@Screen10Activity
+                                        ) {
+                                            com.geopulse.app.network.UserSession.clearSession(this@Screen10Activity)
+                                            startActivity(Intent(this@Screen10Activity, LoginActivity::class.java).apply {
+                                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                            })
+                                            finish()
+                                        }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                                 ) {

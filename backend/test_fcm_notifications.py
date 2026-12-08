@@ -59,6 +59,11 @@ class TestIntelligentNotifications(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # Keep this API/isolation unit suite deterministic and prevent dummy test tokens
+        # from sending HTTP 400 traffic to live fcm.googleapis.com metrics.
+        cls._sim_patcher = patch("services.fcm_service.is_simulation_mode", return_value=True)
+        cls._sim_patcher.start()
+
         # Exercise the real FastAPI application in-process. CI must not depend
         # on a separately running Uvicorn process or a developer's local server.
         cls._client_context = TestClient(app)
@@ -117,7 +122,10 @@ class TestIntelligentNotifications(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._client_context.__exit__(None, None, None)
+        try:
+            cls._client_context.__exit__(None, None, None)
+        finally:
+            cls._sim_patcher.stop()
 
     def test_01_device_token_lifecycle(self):
         """Test registering, refreshing, and deactivating FCM push tokens."""
@@ -301,7 +309,7 @@ class TestIntelligentNotifications(unittest.TestCase):
         deliveries = del_res.json()
         self.assertGreater(len(deliveries), 0)
         sample = deliveries[0]
-        self.assertIn(sample["status"], ["sent", "simulated", "failed", "unregistered"])
+        self.assertIn(sample["status"], ["sent", "simulated", "failed", "unregistered", "invalid_token"])
         self.assertIsNotNone(sample["sent_at"])
 
 

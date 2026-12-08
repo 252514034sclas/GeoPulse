@@ -87,6 +87,7 @@ class FieldUpdate(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     boundary: Optional[str] = None
+    boundary_wkt: Optional[str] = None
 
 class FieldSchema(BaseModel):
     id: int
@@ -176,6 +177,7 @@ class SatelliteRecordSchema(BaseModel):
     cloud_cover_pct: Optional[float] = None
     is_cached: bool = False
     acquisition_time: Optional[str] = None
+    contract: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -233,6 +235,7 @@ class WeatherSchema(BaseModel):
     fallback_level: Optional[int] = None
     farmer_message: Optional[str] = None
     assumptions: Optional[List[str]] = None
+    contract: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -252,6 +255,7 @@ class SprayWindowResponse(BaseModel):
     temperature_c: Optional[float] = None
     field_id: Optional[int] = None
     field_name: Optional[str] = None
+    contract: Optional[Dict[str, Any]] = None
 
 # -------------------------------------------------------------
 # Soil Moisture Schemas
@@ -272,6 +276,9 @@ class SoilMoistureSchema(BaseModel):
     farmer_message: Optional[str] = None
     assumptions: Optional[List[str]] = None
     minimum_info_needed: Optional[List[str]] = None
+    limitations: Optional[str] = None
+    soil_hydraulic_profile: Optional[Dict[str, Any]] = None
+    contract: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -368,6 +375,8 @@ class FertilizerCalculateResponse(BaseModel):
     assumptions: Optional[List[str]] = None
     minimum_info_needed: Optional[List[str]] = None
     recommendation: Optional[Dict[str, Any]] = None
+    soil_assumptions: Optional[Dict[str, Any]] = None
+    contract: Optional[Dict[str, Any]] = None
 
 # -------------------------------------------------------------
 # Farm Budget & Expense Schemas

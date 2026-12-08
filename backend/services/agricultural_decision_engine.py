@@ -148,6 +148,8 @@ class AgriculturalDecisionEngine:
             if not is_soil_stale:
                 try:
                     area_ha = max(area_acres * 0.404686, 0.1)
+                    is_sensor_measured = bool(getattr(soil_moisture, "is_sensor_measured", False))
+                    irrig_method = "flood" if ("paddy" in crop_lower or "rice" in crop_lower) else "drip"
                     irr_calc = IrrigationEngine.calculate_irrigation(
                         crop_type=crop_type,
                         area_hectares=area_ha,
@@ -156,18 +158,25 @@ class AgriculturalDecisionEngine:
                         forecast_rain_next_48h_mm=rain_forecast_mm,
                         growth_stage="mid_development",
                         soil_type=soil_type,
-                        irrigation_method="drip"
+                        irrigation_method=irrig_method,
                     )
 
+                    explicit_need = getattr(soil_moisture, "water_needed_now", None)
                     is_irr_needed = (
-                        "IRRIGATION RECOMMENDED" in str(irr_calc.get("irrigation_recommendation", "")).upper()
-                        or (irr_calc.get("irrigation_needed") is True)
+                        explicit_need if explicit_need is not None else (
+                            "IRRIGATION RECOMMENDED" in str(irr_calc.get("irrigation_recommendation", "")).upper()
+                            or (irr_calc.get("irrigation_needed") is True)
+                        )
                     )
 
                     if is_irr_needed:
                         depth_mm = irr_calc.get("net_irrigation_depth_mm", 18.0)
                         vol_litres = irr_calc.get("gross_water_volume_litres", depth_mm * area_acres * 4046.86)
                         water_volume_fmt = f"{vol_litres:,.0f} Litres (~{depth_mm:.1f} mm model estimate)"
+                        water_volume_ta = f"{vol_litres:,.0f} லிட்டர் (~{depth_mm:.1f} மி.மீ மாதிரி கணிப்பு)"
+                        moisture_src_en = "Sensor-measured root-zone moisture" if is_sensor_measured else "Estimated root-zone moisture (weather & soil model)"
+                        moisture_src_ta = "சென்சார் அளவீட்டு ஈரப்பதம்" if is_sensor_measured else "மாதிரி கணிப்பு ஈரப்பதம்"
+                        conf_label = "High (Measured Sensor)" if is_sensor_measured else "Moderate (Weather & Soil Model Estimate)"
 
                         candidate_alerts.append({
                             "category": "Irrigation",
@@ -176,12 +185,12 @@ class AgriculturalDecisionEngine:
                             "title_en": f"Irrigation Needed: {field_name}",
                             "title_ta": f"நீர்ப்பாசனம் தேவை: {field_name}",
                             "message_en": (
-                                f"Estimated FAO-56 irrigation requirement for {crop_type}: ~{depth_mm:.0f} mm ({water_volume_fmt}). "
-                                f"Measured root-zone moisture: {current_moisture_pct:.0f}%. Verify soil surface condition before watering."
+                                f"Estimated watering need for {crop_type}: ~{depth_mm:.0f} mm ({water_volume_fmt}). "
+                                f"{moisture_src_en}: {current_moisture_pct:.0f}%. Feel soil 10 cm deep before pumping."
                             ),
                             "message_ta": (
-                                f"உங்கள் {crop_type} வயலுக்கு கணக்கிடப்பட்ட மாதிரி நீர் அளவு: ~{depth_mm:.0f} மி.மீ ({water_volume_fmt}). "
-                                f"அளவிடப்பட்ட ஈரப்பதம்: {current_moisture_pct:.0f}%. நீர் பாய்ச்சுவதற்கு முன் வயல் ஈரப்பதத்தை சரிபார்க்கவும்."
+                                f"உங்கள் {crop_type} வயலுக்கு கணக்கிடப்பட்ட மாதிரி நீர் அளவு: ~{depth_mm:.0f} மி.மீ ({water_volume_ta}). "
+                                f"{moisture_src_ta}: {current_moisture_pct:.0f}%. நீர் பாய்ச்சுவதற்கு முன் வயல் ஈரப்பதத்தை சரிபார்க்கவும்."
                             ),
                             "action_needed": f"Apply ~{depth_mm:.0f} mm Estimated Irrigation",
                             "recommended_datetime": (now + timedelta(days=1)).strftime("%Y-%m-%d 06:30 IST"),
@@ -189,11 +198,11 @@ class AgriculturalDecisionEngine:
                             "reason": (
                                 f"FAO-56 Soil Water Balance indicates root-zone depletion has reached "
                                 f"{irr_calc.get('depletion_percentage', 60):.1f}%, exceeding allowable depletion threshold. "
-                                f"Measured moisture: {current_moisture_pct:.0f}%. Quantities are model guideline estimates."
+                                f"{moisture_src_en}: {current_moisture_pct:.0f}%. Quantities are model guideline estimates."
                             ),
-                            "source": "FAO-56 Penman-Monteith Evapotranspiration Model",
+                            "source": "In-Situ Soil Moisture Sensor + FAO-56 Model" if is_sensor_measured else "FAO-56 Weather & Soil Water Balance Model",
                             "source_data_timestamp": str(soil_date_val or today_str),
-                            "confidence": "High (92%)",
+                            "confidence": conf_label,
                             "expires_at": now + timedelta(hours=28)
                         })
                 except Exception as e:

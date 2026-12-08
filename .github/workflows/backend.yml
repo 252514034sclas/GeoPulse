@@ -40,4 +40,4 @@ jobs:
           SECRET_KEY: geopulse-ci-test-only-random-signing-secret-2026
         run: |
           cd backend
-          python -m unittest test_data_integrity_security.py test_unified_ai_intelligence.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py test_land_validation.py
+          python -m unittest test_data_integrity_security.py test_unified_ai_intelligence.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py test_land_validation.py ml/tests/test_ml_suite.py

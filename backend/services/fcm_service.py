@@ -1,5 +1,6 @@
 import os
 import logging
+import time
 import uuid
 from typing import Dict, Any, Optional, List
 from datetime import datetime
@@ -12,6 +13,8 @@ _is_simulation_mode = True
 _configured_project_id: Optional[str] = None
 _credential_error: Optional[str] = None
 
+_TRANSIENT_BACKOFF_SECONDS = (0.5, 1.5)
+
 _CHANNEL_MAP = {
     "Irrigation": "geopulse_irrigation",
     "Weather": "geopulse_weather",
@@ -23,9 +26,10 @@ _CHANNEL_MAP = {
 
 try:
     import firebase_admin
-    from firebase_admin import credentials, messaging
+    from firebase_admin import credentials, messaging, exceptions as fb_exc
     _has_firebase_sdk = True
 except ImportError:
+    fb_exc = None
     _has_firebase_sdk = False
     logger.warning("[FCM Service] firebase_admin not installed. Running in simulation mode.")
 
@@ -165,6 +169,143 @@ def get_fcm_configuration_status() -> Dict[str, Any]:
     }
 
 
+def _mask_token(token: Optional[str]) -> str:
+    if not token:
+        return "<empty>"
+    clean = token.strip()
+    if len(clean) <= 16:
+        return f"{clean[:4]}***"
+    return f"{clean[:10]}...{clean[-6:]}"
+
+
+def _extract_http_status(exc: Exception) -> Optional[int]:
+    resp = getattr(exc, "http_response", None)
+    return getattr(resp, "status_code", None)
+
+
+def _classify_fcm_exception(exc: Exception, channel_id: str) -> Dict[str, Any]:
+    """Classify Firebase Admin / HTTP v1 errors uniformly across single and multicast sends."""
+    err_str = str(exc)
+    err_lower = err_str.lower()
+    http_status = _extract_http_status(exc)
+    err_code = getattr(exc, "code", None)
+
+    is_unreg_exc = _has_firebase_sdk and isinstance(
+        exc, (messaging.UnregisteredError, messaging.SenderIdMismatchError)
+    )
+    if _has_firebase_sdk and fb_exc is not None:
+        is_not_found = isinstance(exc, fb_exc.NotFoundError)
+        is_invalid_arg = isinstance(exc, fb_exc.InvalidArgumentError)
+        is_unauth = isinstance(exc, fb_exc.UnauthenticatedError)
+        is_perm = isinstance(exc, fb_exc.PermissionDeniedError)
+        is_quota = isinstance(exc, (fb_exc.ResourceExhaustedError,))
+        is_transient = isinstance(exc, (fb_exc.UnavailableError, fb_exc.InternalError, fb_exc.DeadlineExceededError))
+    else:
+        is_not_found = is_invalid_arg = is_unauth = is_perm = is_quota = is_transient = False
+
+    if _has_firebase_sdk and isinstance(exc, messaging.QuotaExceededError):
+        is_quota = True
+    if _has_firebase_sdk and isinstance(exc, messaging.ThirdPartyAuthError):
+        is_unauth = True
+
+    if (
+        is_unreg_exc
+        or is_not_found
+        or http_status == 404
+        or "requested entity was not found" in err_lower
+        or "unregistered" in err_lower
+        or "registration-token-not-registered" in err_lower
+        or "sender id mismatch" in err_lower
+    ):
+        return {
+            "status": "unregistered",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or (403 if "sender id" in err_lower else 404),
+            "error_code": err_code or "UNREGISTERED",
+            "retryable": False,
+            "should_deactivate": True,
+            "error": err_str if is_not_found or "not found" in err_lower else f"Token unregistered or sender mismatch: {err_str}",
+        }
+
+    if (
+        is_invalid_arg
+        or http_status == 400
+        or "not a valid fcm registration token" in err_lower
+        or "invalid registration token" in err_lower
+    ):
+        token_bad = "registration token" in err_lower or "invalid argument" in err_lower or "token" in err_lower
+        return {
+            "status": "invalid_token" if token_bad else "failed",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or 400,
+            "error_code": err_code or "INVALID_ARGUMENT",
+            "retryable": False,
+            "should_deactivate": token_bad,
+            "error": err_str,
+        }
+
+    if is_unauth or http_status == 401:
+        return {
+            "status": "auth_error",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or 401,
+            "error_code": err_code or "UNAUTHENTICATED",
+            "retryable": False,
+            "should_deactivate": False,
+            "error": f"Firebase authentication failed (HTTP {http_status or 401}): check service account key.",
+        }
+
+    if is_perm or http_status == 403:
+        return {
+            "status": "permission_denied",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or 403,
+            "error_code": err_code or "PERMISSION_DENIED",
+            "retryable": False,
+            "should_deactivate": False,
+            "error": f"Firebase permission denied (HTTP {http_status or 403}): verify FCM API V1 and IAM role.",
+        }
+
+    if is_quota or http_status == 429 or "quota" in err_lower or "rate limit" in err_lower:
+        return {
+            "status": "failed",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or 429,
+            "error_code": err_code or "RESOURCE_EXHAUSTED",
+            "retryable": True,
+            "should_deactivate": False,
+            "error": err_str,
+        }
+
+    if is_transient or http_status in (500, 502, 503, 504):
+        return {
+            "status": "failed",
+            "message_id": None,
+            "channel_id": channel_id,
+            "http_status": http_status or 503,
+            "error_code": err_code or "UNAVAILABLE",
+            "retryable": True,
+            "should_deactivate": False,
+            "error": err_str,
+        }
+
+    return {
+        "status": "failed",
+        "message_id": None,
+        "channel_id": channel_id,
+        "http_status": http_status,
+        "error_code": err_code or type(exc).__name__,
+        "retryable": False,
+        "should_deactivate": False,
+        "error": err_str,
+    }
+
+
 def send_fcm_notification(
     token: str,
     title: str,
@@ -194,7 +335,10 @@ def send_fcm_notification(
             "error": "Empty or invalid FCM device registration token",
             "message_id": None,
             "channel_id": channel_id,
+            "http_status": 400,
         }
+
+    clean_token = token.strip()
 
     # Stringify all data values for FCM compliance
     safe_data = {str(k): str(v) for k, v in (data or {}).items()}
@@ -203,16 +347,15 @@ def send_fcm_notification(
     safe_data["click_action"] = "OPEN_NOTIFICATION_CENTER"
 
     if is_simulation_mode() or not _has_firebase_sdk:
-        # Local Development & Testing Simulation Mode
+        # Local Development & Testing Simulation Mode (no sensitive payload content logged)
         simulated_msg_id = f"projects/geopulse-farm/messages/sim-{uuid.uuid4().hex[:12]}"
         logger.info(
-            f"[FCM SIMULATION] Push dispatched successfully!\n"
-            f"  Target Token: {token[:20]}...\n"
-            f"  Channel: {channel_id} | Priority: {priority}\n"
-            f"  Title: {title}\n"
-            f"  Body: {body}\n"
-            f"  Data Payload: {safe_data}\n"
-            f"  Simulated Message ID: {simulated_msg_id}"
+            "[FCM SIMULATION] Dispatch simulated (token=%s, channel=%s, priority=%s, category=%s, msg_id=%s)",
+            _mask_token(clean_token),
+            channel_id,
+            priority,
+            category,
+            simulated_msg_id,
         )
         return {
             "status": "simulated",
@@ -221,72 +364,69 @@ def send_fcm_notification(
             "error": None
         }
 
-    try:
-        # Construct Android notification payload
-        android_config = messaging.AndroidConfig(
-            priority="high" if priority in ["HIGH", "CRITICAL"] else "normal",
-            notification=messaging.AndroidNotification(
-                channel_id=channel_id,
-                icon="ic_stat_geopulse_leaf",
-                color="#2E7D32",
-                sound="default",
-                click_action="OPEN_NOTIFICATION_CENTER",
-                tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
-            )
+    android_config = messaging.AndroidConfig(
+        priority="high" if priority in ["HIGH", "CRITICAL"] else "normal",
+        notification=messaging.AndroidNotification(
+            channel_id=channel_id,
+            icon="ic_stat_geopulse_leaf",
+            color="#2E7D32",
+            sound="default",
+            click_action="OPEN_NOTIFICATION_CENTER",
+            tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
         )
+    )
 
-        message = messaging.Message(
-            notification=messaging.Notification(
-                title=title,
-                body=body
-            ),
-            data=safe_data,
-            token=token,
-            android=android_config
-        )
+    message = messaging.Message(
+        notification=messaging.Notification(
+            title=title,
+            body=body
+        ),
+        data=safe_data,
+        token=clean_token,
+        android=android_config
+    )
 
-        response = messaging.send(message)
-        logger.info(f"[FCM Service] FCM message delivered successfully to token {token[:15]}... Message ID: {response}")
-        return {
-            "status": "sent",
-            "message_id": response,
-            "channel_id": channel_id,
-            "error": None
-        }
-
-    except messaging.UnregisteredError as ue:
-        logger.warning(f"[FCM Service] Stale/unregistered token detected: {token[:15]}... - {ue}")
-        return {
-            "status": "unregistered",
-            "message_id": None,
-            "channel_id": channel_id,
-            "error": f"Token unregistered or app uninstalled: {ue}"
-        }
-    except messaging.SenderIdMismatchError as se:
-        logger.error(f"[FCM Service] Sender ID mismatch for token: {se}")
-        return {
-            "status": "unregistered",
-            "message_id": None,
-            "channel_id": channel_id,
-            "error": f"Sender ID mismatch: {se}"
-        }
-    except Exception as exc:
-        err_str = str(exc)
-        if "not found" in err_str.lower() or "unregistered" in err_str.lower() or "registration-token-not-registered" in err_str.lower():
-            logger.warning(f"[FCM Service] Stale token identified from error response: {token[:15]}... - {err_str}")
+    max_attempts = len(_TRANSIENT_BACKOFF_SECONDS) + 1
+    for attempt in range(max_attempts):
+        try:
+            response = messaging.send(message)
+            logger.info("[FCM Service] Delivered to %s (channel=%s, message_id=%s)", _mask_token(clean_token), channel_id, response)
             return {
-                "status": "unregistered",
-                "message_id": None,
+                "status": "sent",
+                "message_id": response,
                 "channel_id": channel_id,
-                "error": err_str
+                "http_status": 200,
+                "error": None
             }
-        logger.error(f"[FCM Service] FCM delivery failure: {exc}")
-        return {
-            "status": "failed",
-            "message_id": None,
-            "channel_id": channel_id,
-            "error": str(exc)
-        }
+        except Exception as exc:
+            classified = _classify_fcm_exception(exc, channel_id)
+            if classified["retryable"] and attempt < len(_TRANSIENT_BACKOFF_SECONDS):
+                wait_s = _TRANSIENT_BACKOFF_SECONDS[attempt]
+                logger.warning(
+                    "[FCM Service] Transient HTTP %s for %s (%s). Retrying in %.1fs...",
+                    classified.get("http_status"),
+                    _mask_token(clean_token),
+                    classified.get("error_code"),
+                    wait_s,
+                )
+                time.sleep(wait_s)
+                continue
+
+            if classified["should_deactivate"]:
+                logger.warning(
+                    "[FCM Service] Permanent invalid/unregistered token %s (%s): %s",
+                    _mask_token(clean_token),
+                    classified.get("error_code"),
+                    classified.get("error"),
+                )
+            else:
+                logger.error(
+                    "[FCM Service] Delivery failed (%s, HTTP %s): %s",
+                    classified.get("error_code"),
+                    classified.get("http_status"),
+                    classified.get("error"),
+                )
+            return classified
 
 
 def send_multicast_fcm_notification(
@@ -317,6 +457,7 @@ def send_multicast_fcm_notification(
             "success_count": 0,
             "failure_count": 0,
             "unregistered_tokens": [],
+            "invalid_tokens": [],
             "error": "No valid device registration tokens provided",
             "responses": []
         }
@@ -335,7 +476,7 @@ def send_multicast_fcm_notification(
                 "status": "simulated",
                 "message_id": sim_id
             })
-        logger.info(f"[FCM SIMULATION] Multicast push dispatched successfully to {len(valid_tokens)} device tokens.")
+        logger.info("[FCM SIMULATION] Multicast dispatch simulated for %d device tokens.", len(valid_tokens))
         return {
             "status": "simulated",
             "channel_id": channel_id,
@@ -343,83 +484,93 @@ def send_multicast_fcm_notification(
             "success_count": len(valid_tokens),
             "failure_count": 0,
             "unregistered_tokens": [],
+            "invalid_tokens": [],
             "responses": responses
         }
 
-    try:
-        android_config = messaging.AndroidConfig(
-            priority="high" if priority in ["HIGH", "CRITICAL"] else "normal",
-            notification=messaging.AndroidNotification(
-                channel_id=channel_id,
-                icon="ic_stat_geopulse_leaf",
-                color="#2E7D32",
-                sound="default",
-                click_action="OPEN_NOTIFICATION_CENTER",
-                tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
-            )
+    android_config = messaging.AndroidConfig(
+        priority="high" if priority in ["HIGH", "CRITICAL"] else "normal",
+        notification=messaging.AndroidNotification(
+            channel_id=channel_id,
+            icon="ic_stat_geopulse_leaf",
+            color="#2E7D32",
+            sound="default",
+            click_action="OPEN_NOTIFICATION_CENTER",
+            tag=f"{category.lower()}_{data.get('field_id', 'general') if data else 'general'}"
         )
+    )
 
-        multicast_msg = messaging.MulticastMessage(
-            notification=messaging.Notification(
-                title=title,
-                body=body
-            ),
-            data=safe_data,
-            tokens=valid_tokens,
-            android=android_config
-        )
+    multicast_msg = messaging.MulticastMessage(
+        notification=messaging.Notification(
+            title=title,
+            body=body
+        ),
+        data=safe_data,
+        tokens=valid_tokens,
+        android=android_config
+    )
 
-        if hasattr(messaging, "send_each_for_multicast"):
-            batch_resp = messaging.send_each_for_multicast(multicast_msg)
-        else:
-            batch_resp = messaging.send_multicast(multicast_msg)
-
-        unregistered = []
-        responses = []
-        for idx, resp in enumerate(batch_resp.responses):
-            token = valid_tokens[idx]
-            if resp.success:
-                responses.append({
-                    "token": token,
-                    "status": "sent",
-                    "message_id": resp.message_id
-                })
+    max_attempts = len(_TRANSIENT_BACKOFF_SECONDS) + 1
+    for attempt in range(max_attempts):
+        try:
+            if hasattr(messaging, "send_each_for_multicast"):
+                batch_resp = messaging.send_each_for_multicast(multicast_msg)
             else:
-                exc = resp.exception
-                err_text = str(exc)
-                is_unreg = (
-                    isinstance(exc, (messaging.UnregisteredError, messaging.SenderIdMismatchError))
-                    or "not found" in err_text.lower()
-                    or "unregistered" in err_text.lower()
-                    or "registration-token-not-registered" in err_text.lower()
-                )
-                if is_unreg:
-                    unregistered.append(token)
-                responses.append({
-                    "token": token,
-                    "status": "unregistered" if is_unreg else "failed",
-                    "error": err_text
-                })
+                batch_resp = messaging.send_multicast(multicast_msg)
 
-        return {
-            "status": "sent" if batch_resp.success_count > 0 else "failed",
-            "channel_id": channel_id,
-            "total_tokens": len(valid_tokens),
-            "success_count": batch_resp.success_count,
-            "failure_count": batch_resp.failure_count,
-            "unregistered_tokens": unregistered,
-            "responses": responses
-        }
+            unregistered = []
+            invalid_tokens = []
+            responses = []
+            for idx, resp in enumerate(batch_resp.responses):
+                token = valid_tokens[idx]
+                if resp.success:
+                    responses.append({
+                        "token": token,
+                        "status": "sent",
+                        "message_id": resp.message_id,
+                        "http_status": 200,
+                    })
+                else:
+                    classified = _classify_fcm_exception(resp.exception, channel_id)
+                    if classified["should_deactivate"]:
+                        unregistered.append(token)
+                        if classified["status"] == "invalid_token":
+                            invalid_tokens.append(token)
+                    responses.append({
+                        "token": token,
+                        "status": classified["status"],
+                        "http_status": classified.get("http_status"),
+                        "error_code": classified.get("error_code"),
+                        "should_deactivate": classified["should_deactivate"],
+                        "error": classified["error"],
+                    })
 
-    except Exception as exc:
-        logger.error(f"[FCM Service] Multicast delivery failed: {exc}")
-        return {
-            "status": "failed",
-            "channel_id": channel_id,
-            "total_tokens": len(valid_tokens),
-            "success_count": 0,
-            "failure_count": len(valid_tokens),
-            "unregistered_tokens": [],
-            "error": str(exc),
-            "responses": [{"token": t, "status": "failed", "error": str(exc)} for t in valid_tokens]
-        }
+            return {
+                "status": "sent" if batch_resp.success_count > 0 else "failed",
+                "channel_id": channel_id,
+                "total_tokens": len(valid_tokens),
+                "success_count": batch_resp.success_count,
+                "failure_count": batch_resp.failure_count,
+                "unregistered_tokens": unregistered,
+                "invalid_tokens": invalid_tokens,
+                "responses": responses
+            }
+        except Exception as exc:
+            classified = _classify_fcm_exception(exc, channel_id)
+            if classified["retryable"] and attempt < len(_TRANSIENT_BACKOFF_SECONDS):
+                time.sleep(_TRANSIENT_BACKOFF_SECONDS[attempt])
+                continue
+            logger.error("[FCM Service] Multicast delivery failed (%s): %s", classified.get("error_code"), classified.get("error"))
+            return {
+                "status": classified["status"],
+                "channel_id": channel_id,
+                "http_status": classified.get("http_status"),
+                "error_code": classified.get("error_code"),
+                "total_tokens": len(valid_tokens),
+                "success_count": 0,
+                "failure_count": len(valid_tokens),
+                "unregistered_tokens": [],
+                "invalid_tokens": [],
+                "error": classified["error"],
+                "responses": [{"token": t, "status": classified["status"], "error": classified["error"]} for t in valid_tokens]
+            }

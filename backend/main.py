@@ -1,11 +1,14 @@
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import hmac
 import json
+import logging
 import os
+import time
 from typing import Any, Dict, List, Optional
 from shapely.geometry import Point, mapping
 from shapely import wkt
@@ -17,6 +20,10 @@ from services.auth_service import (
     hash_password,
     verify_password,
     password_needs_rehash,
+    validate_password_strength,
+    generate_reset_token,
+    hash_reset_token,
+    PASSWORD_RESET_TOKEN_TTL_SECONDS,
     create_access_token,
     get_current_user_optional,
     get_current_user_strict,
@@ -44,6 +51,8 @@ from adapters.agmarknet_adapter import AgmarknetAdapter
 from services.multi_source_satellite_service import MultiSourceSatelliteService
 from services.bhoonidhi_raster_service import BhoonidhiRasterService
 from services.agri_knowledge_service import AgriculturalKnowledgeService
+from services.disease_risk_service import DiseaseRiskService
+from services.historical_archive_service import HistoricalArchiveService
 from services.provider_registry import ProviderRegistry
 from services.provider_health_monitor import ProviderHealthMonitor
 from services.fcm_service import (
@@ -68,14 +77,28 @@ from services.unified_intelligence_service import UnifiedIntelligenceService
 # Create all database tables
 models.Base.metadata.create_all(bind=engine)
 
-# Safe SQLite Schema Migration: Ensure soil_type exists in fields table
-try:
-    from sqlalchemy import text
-    with engine.connect() as conn:
-        conn.execute(text("ALTER TABLE fields ADD COLUMN soil_type VARCHAR DEFAULT 'Loam'"))
-        conn.commit()
-except Exception:
-    pass
+
+def apply_phase1_schema_migrations() -> None:
+    """Idempotently ensure columns required by Phase 1 auth/reset exist across SQLite and PostgreSQL."""
+    try:
+        inspector = inspect(engine)
+        if "fields" in inspector.get_table_names():
+            field_cols = {col["name"] for col in inspector.get_columns("fields")}
+            if "soil_type" not in field_cols:
+                with engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE fields ADD COLUMN soil_type VARCHAR DEFAULT 'Loam'"))
+                    conn.commit()
+        if "users" in inspector.get_table_names():
+            user_cols = {col["name"] for col in inspector.get_columns("users")}
+            if "token_version" not in user_cols:
+                with engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"))
+                    conn.commit()
+    except Exception as exc:
+        logging.getLogger("geopulse.main").warning("Schema migration check skipped/failed: %s", exc)
+
+
+apply_phase1_schema_migrations()
 
 app = FastAPI(
     title="GeoPulse API",
@@ -153,6 +176,7 @@ def startup_event():
     validate_secret_configuration()
     # Verify and create database tables without seeding dummy data
     models.Base.metadata.create_all(bind=engine)
+    apply_phase1_schema_migrations()
     # Validate Firebase Admin SDK credentials during startup without exposing secrets
     initialize_firebase()
     # Start automated background notification scheduler
@@ -199,10 +223,12 @@ def register(user_in: schemas.UserCreate, request: Request, db: Session = Depend
         raise HTTPException(status_code=400, detail="Invalid email address format")
     if not user_in.full_name or len(user_in.full_name.strip()) < 2:
         raise HTTPException(status_code=400, detail="Full name must be at least 2 characters")
-    if not user_in.password or len(user_in.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long")
+    try:
+        validate_password_strength(user_in.password, clean_email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    existing = db.query(models.UserModel).filter(models.UserModel.email == clean_email).first()
+    existing = db.query(models.UserModel).filter(func.lower(models.UserModel.email) == clean_email).first()
     if existing:
         raise HTTPException(status_code=400, detail="Email is already registered")
 
@@ -214,13 +240,14 @@ def register(user_in: schemas.UserCreate, request: Request, db: Session = Depend
         farm_name=user_in.farm_name.strip() if user_in.farm_name else "My Farm",
         total_area_ha=user_in.total_area_ha or 0.0,
         preferred_language=user_in.preferred_language or "en",
-        theme_preference=user_in.theme_preference or "SYSTEM"
+        theme_preference=user_in.theme_preference or "SYSTEM",
+        token_version=1,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    token = create_access_token({"sub": user.email, "id": user.id})
+    token = create_access_token({"sub": user.email, "id": user.id, "tv": int(user.token_version or 1)})
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
@@ -228,7 +255,7 @@ def register(user_in: schemas.UserCreate, request: Request, db: Session = Depend
 def login(login_in: schemas.UserLogin, request: Request, db: Session = Depends(get_db)):
     rate_limiter.check_rate_limit(request, "login", max_requests=10, window_seconds=60)
     clean_email = login_in.email.strip().lower()
-    user = db.query(models.UserModel).filter(models.UserModel.email == clean_email).first()
+    user = db.query(models.UserModel).filter(func.lower(models.UserModel.email) == clean_email).first()
     if not user or not verify_password(login_in.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
@@ -237,7 +264,7 @@ def login(login_in: schemas.UserLogin, request: Request, db: Session = Depends(g
         user.hashed_password = hash_password(login_in.password)
         db.commit()
 
-    token = create_access_token({"sub": user.email, "id": user.id})
+    token = create_access_token({"sub": user.email, "id": user.id, "tv": int(user.token_version or 1)})
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
@@ -260,11 +287,10 @@ def logout(user: Optional[models.UserModel] = Depends(get_current_user_optional)
 def forgot_password(payload: schemas.ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     """
     Password reset request.
-    Verifies email existence. Transparently reports if automated email delivery is not configured.
+    Never enumerates account existence and discloses SMTP unavailability honestly.
     """
     rate_limiter.check_rate_limit(request, "forgot_password", max_requests=5, window_seconds=60)
     email = payload.email.strip().lower()
-    user = db.query(models.UserModel).filter(models.UserModel.email == email).first()
 
     if not is_smtp_configured():
         return {
@@ -273,50 +299,119 @@ def forgot_password(payload: schemas.ForgotPasswordRequest, request: Request, db
             "message": "Automated email recovery is currently not configured on this server. Please contact your system administrator or farm manager to reset your password."
         }
 
-    if user is None:
-        # Do not disclose account existence, and do not claim a delivery that
-        # did not happen.
-        return {
-            "status": "REQUEST_ACCEPTED",
-            "email_sent": False,
-            "message": "If an account with that email exists, recovery instructions will be sent."
-        }
+    start_time = time.perf_counter()
+    user = db.query(models.UserModel).filter(func.lower(models.UserModel.email) == email).first()
+    raw_token = generate_reset_token()
+    token_hash = hash_reset_token(raw_token)
+    now_utc = datetime.utcnow()
 
-    reset_token = create_access_token(
-        {"sub": user.email, "scope": "password_reset"},
-        expires_delta_seconds=3600,
-    )
-    sent, delivery_error = send_password_reset_email(user.email, reset_token)
-    if not sent:
-        logger.error("Password reset email delivery failed for %s: %s", user.email, delivery_error)
-        return {
-            "status": "DELIVERY_FAILED",
-            "email_sent": False,
-            "message": "Password recovery email could not be delivered. Please contact your system administrator."
-        }
+    if user is not None:
+        # Invalidate any unconsumed reset tokens for this account before issuing a new one.
+        (
+            db.query(models.PasswordResetTokenModel)
+            .filter(
+                models.PasswordResetTokenModel.user_id == user.id,
+                models.PasswordResetTokenModel.used_at.is_(None),
+                models.PasswordResetTokenModel.invalidated_at.is_(None),
+            )
+            .update({"invalidated_at": now_utc}, synchronize_session=False)
+        )
+        reset_row = models.PasswordResetTokenModel(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=now_utc + timedelta(seconds=PASSWORD_RESET_TOKEN_TTL_SECONDS),
+            created_at=now_utc,
+        )
+        db.add(reset_row)
+        db.commit()
+
+        sent, delivery_error = send_password_reset_email(user.email, raw_token)
+        if not sent:
+            logging.getLogger("geopulse.auth").error(
+                "Password reset email delivery failed: %s",
+                delivery_error,
+            )
+    else:
+        # Equalize minimal compute when account does not exist so timing/errors never leak identity.
+        _ = hash_reset_token(email)
+
+    elapsed = time.perf_counter() - start_time
+    if elapsed < 0.03:
+        time.sleep(0.03 - elapsed)
 
     return {
-        "status": "SUCCESS",
-        "email_sent": True,
-        "message": "If your account is registered, recovery instructions have been dispatched to your email address."
+        "status": "REQUEST_ACCEPTED",
+        "email_sent": False,
+        "message": "If an account with that email exists, recovery instructions will be sent."
     }
 
 
 @app.post("/api/v1/auth/reset-password")
 def reset_password(payload: schemas.ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    """Complete a password reset using the signed, short-lived email token."""
+    """Complete a password reset using an atomic, single-use, hashed reset token."""
     rate_limiter.check_rate_limit(request, "reset_password", max_requests=5, window_seconds=60)
-    claims = decode_access_token(payload.token)
-    if not claims or claims.get("scope") != "password_reset" or "sub" not in claims:
+    raw_token = (payload.token or "").strip()
+    if len(raw_token) < 16:
         raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
-    if len(payload.new_password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long.")
 
-    user = db.query(models.UserModel).filter(models.UserModel.email == claims["sub"]).first()
+    try:
+        validate_password_strength(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    token_hash = hash_reset_token(raw_token)
+    now_utc = datetime.utcnow()
+
+    token_record = (
+        db.query(models.PasswordResetTokenModel)
+        .filter(models.PasswordResetTokenModel.token_hash == token_hash)
+        .first()
+    )
+    if (
+        not token_record
+        or token_record.used_at is not None
+        or token_record.invalidated_at is not None
+        or token_record.expires_at <= now_utc
+    ):
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+
+    user = db.query(models.UserModel).filter(models.UserModel.id == token_record.user_id).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
 
+    try:
+        validate_password_strength(payload.new_password, user.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    # Atomic single-use token consumption prevents concurrent replay attacks.
+    consumed = (
+        db.query(models.PasswordResetTokenModel)
+        .filter(
+            models.PasswordResetTokenModel.id == token_record.id,
+            models.PasswordResetTokenModel.used_at.is_(None),
+            models.PasswordResetTokenModel.invalidated_at.is_(None),
+            models.PasswordResetTokenModel.expires_at > now_utc,
+        )
+        .update({"used_at": now_utc}, synchronize_session=False)
+    )
+    if consumed != 1:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+
+    (
+        db.query(models.PasswordResetTokenModel)
+        .filter(
+            models.PasswordResetTokenModel.user_id == user.id,
+            models.PasswordResetTokenModel.id != token_record.id,
+            models.PasswordResetTokenModel.used_at.is_(None),
+            models.PasswordResetTokenModel.invalidated_at.is_(None),
+        )
+        .update({"invalidated_at": now_utc}, synchronize_session=False)
+    )
+
     user.hashed_password = hash_password(payload.new_password)
+    user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
     db.commit()
     return {"status": "PASSWORD_RESET", "message": "Password updated. Sign in with the new password."}
 
@@ -502,6 +597,37 @@ def _enforce_parcel_validation(
     return validation
 
 
+def _ensure_no_duplicate_field(
+    user_id: int,
+    name: str,
+    boundary_wkt: Optional[str],
+    centroid_lat: Optional[float],
+    centroid_lon: Optional[float],
+    db: Session,
+    exclude_field_id: Optional[int] = None,
+) -> None:
+    """Prevent duplicate resubmission of an already-registered parcel name or identical boundary-crop pair."""
+    norm_name = (name or "").strip().lower()
+    norm_wkt = " ".join((boundary_wkt or "").split()).lower()
+    query = db.query(models.FieldModel).filter(models.FieldModel.user_id == user_id)
+    if exclude_field_id is not None:
+        query = query.filter(models.FieldModel.id != exclude_field_id)
+    for f in query.all():
+        same_name = bool(norm_name and (f.name or "").strip().lower() == norm_name)
+        existing_wkt = " ".join((f.boundary or "").split()).lower()
+        same_wkt = bool(norm_wkt and existing_wkt and norm_wkt == existing_wkt)
+        if same_name:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A field named '{f.name}' is already registered on your farm. Choose a distinct plot name.",
+            )
+        if same_wkt and norm_name == (f.name or "").strip().lower():
+            raise HTTPException(
+                status_code=409,
+                detail=f"This land boundary is already registered under '{f.name}'.",
+            )
+
+
 @app.post("/api/v1/fields/validate-land", response_model=schemas.LandValidationResponse)
 def validate_candidate_land(
     req: schemas.LandValidationRequest,
@@ -581,6 +707,14 @@ def create_field(
         latitude=field_in.latitude,
         longitude=field_in.longitude,
         area_acres=field_in.area_acres,
+    )
+    _ensure_no_duplicate_field(
+        user_id=user.id,
+        name=field_in.name,
+        boundary_wkt=field_in.boundary,
+        centroid_lat=field_in.latitude,
+        centroid_lon=field_in.longitude,
+        db=db,
     )
     new_field = models.FieldModel(
         user_id=user.id,
@@ -685,18 +819,32 @@ def update_field(
     db: Session = Depends(get_db)
 ):
     field = get_field_with_ownership(field_id, user, db)
+    requested_boundary = updates.boundary if updates.boundary is not None else updates.boundary_wkt
 
     geo_changed = (
-        (updates.boundary is not None and updates.boundary != field.boundary)
+        (requested_boundary is not None and requested_boundary != field.boundary)
         or (updates.latitude is not None and abs(updates.latitude - field.latitude) > 1e-6)
         or (updates.longitude is not None and abs(updates.longitude - field.longitude) > 1e-6)
     )
     validation: Optional[Dict[str, Any]] = None
+    computed_area_acres = updates.area_acres
+    computed_lat = updates.latitude
+    computed_lon = updates.longitude
     if geo_changed:
-        new_wkt = updates.boundary if updates.boundary is not None else field.boundary
-        new_lat = updates.latitude if updates.latitude is not None else field.latitude
-        new_lon = updates.longitude if updates.longitude is not None else field.longitude
-        new_acres = updates.area_acres if updates.area_acres is not None else field.area_acres
+        new_wkt = requested_boundary if requested_boundary is not None else field.boundary
+        if requested_boundary is not None:
+            try:
+                poly = GeospatialEngine.parse_polygon(requested_boundary)
+                area_info = GeospatialEngine.calculate_geodesic_area(poly)
+                centroid_info = GeospatialEngine.get_centroid_and_bbox(poly)
+                computed_area_acres = area_info["area_acres"] if updates.area_acres is None else updates.area_acres
+                computed_lat = centroid_info["centroid_latitude"] if updates.latitude is None else updates.latitude
+                computed_lon = centroid_info["centroid_longitude"] if updates.longitude is None else updates.longitude
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid parcel geometry: {exc}")
+        new_lat = computed_lat if computed_lat is not None else field.latitude
+        new_lon = computed_lon if computed_lon is not None else field.longitude
+        new_acres = computed_area_acres if computed_area_acres is not None else field.area_acres
         validation = _enforce_parcel_validation(
             user_id=user.id,
             db=db,
@@ -712,18 +860,18 @@ def update_field(
         field.crop_type = updates.crop_type
     if updates.soil_type is not None:
         field.soil_type = updates.soil_type
-    if updates.area_acres is not None:
-        field.area_acres = updates.area_acres
+    if computed_area_acres is not None:
+        field.area_acres = computed_area_acres
     if updates.sowing_date is not None:
         field.sowing_date = updates.sowing_date
     if updates.status is not None:
         field.status = updates.status
-    if updates.latitude is not None:
-        field.latitude = updates.latitude
-    if updates.longitude is not None:
-        field.longitude = updates.longitude
-    if updates.boundary is not None:
-        field.boundary = updates.boundary
+    if computed_lat is not None:
+        field.latitude = computed_lat
+    if computed_lon is not None:
+        field.longitude = computed_lon
+    if requested_boundary is not None:
+        field.boundary = requested_boundary
 
     if validation is not None:
         LandValidationService.apply_validation_to_field(field, validation, db)
@@ -836,22 +984,43 @@ def get_field_satellite_health(
     ).order_by(models.SatelliteRecordModel.id.desc()).first()
 
     if ndvi is None:
-        # Structured unavailable response: do not persist a fabricated date or
-        # a null index as though it were a measurement.
+        # Tier 2/3 Zero-Empty-Intelligence fallback: preserve ndvi_value=None if no real optical
+        # pixel exists (never fabricate pixels), or surface latest verified historical observation.
+        veg_fb = UnifiedIntelligenceService.resolve_vegetation(field=field, db=db)
+        has_hist = veg_fb.get("ndvi_value") is not None and record is not None and record.ndvi_value is not None and not record.is_sample
+        if has_hist:
+            return schemas.SatelliteRecordSchema(
+                id=record.id,
+                field_id=field_id,
+                recorded_date=record.recorded_date,
+                ndvi_value=record.ndvi_value,
+                ndwi_value=record.ndwi_value,
+                chlorophyll_spad=record.chlorophyll_spad,
+                canopy_cover_pct=record.canopy_cover_pct,
+                health_status=f"{record.health_status} (Last Clear Pass · {record.recorded_date})",
+                layman_advice=veg_fb["farmer_message"],
+                is_sample=False,
+                disclaimer=f"Recent passes cloud-obscured; showing last clear optical observation ({record.recorded_date}).",
+                provenance=veg_fb["source"],
+                data_type="HISTORICAL_ARCHIVE",
+                cloud_mask_applied=scene.get("cloud_mask_applied"),
+                is_cached=True,
+                acquisition_time=record.recorded_date,
+            )
         return schemas.SatelliteRecordSchema(
             id=record.id if record else 0,
             field_id=field_id,
-            recorded_date=acq_date,
+            recorded_date=acq_date or datetime.utcnow().strftime("%Y-%m-%d"),
             ndvi_value=None,
             ndwi_value=None,
             chlorophyll_spad=None,
             canopy_cover_pct=None,
-            health_status=info["status"],
-            layman_advice=info["advice"],
+            health_status=veg_fb["display_value"],
+            layman_advice=veg_fb["farmer_message"],
             is_sample=False,
-            disclaimer=provenance or "No verified satellite observation available.",
-            provenance=provenance,
-            data_type=data_type,
+            disclaimer=f"{veg_fb['source']} — {veg_fb['limitations']}",
+            provenance=veg_fb["source"],
+            data_type="CANOPY_SCREENING_FALLBACK",
             cloud_mask_applied=scene.get("cloud_mask_applied"),
             is_cached=bool(scene.get("is_cached")),
             acquisition_time=acquisition_time,
@@ -948,6 +1117,8 @@ def get_field_satellite_moisture(
         farmer_message=resolved["farmer_message"],
         assumptions=resolved["assumptions"],
         minimum_info_needed=resolved["minimum_info_needed"],
+        limitations=resolved.get("limitations"),
+        soil_hydraulic_profile=IrrigationEngine.get_soil_properties(field.soil_type or "Loam"),
     )
 
 
@@ -1200,6 +1371,16 @@ def get_spray_window(
         operation_type=operation_type,
         wind_gusts_kmh=gusts
     )
+    if (weather.fallback_level or 1) >= 4:
+        eval_res["is_safe_now"] = False
+        eval_res["verdict"] = (
+            "Spray Gate Paused (Offline Weather Context): Live wind and rain radar are currently unavailable; "
+            "verify calm field wind (< 15 km/h) and dry sky visually before chemical spraying."
+        )
+        eval_res["verdict_ta"] = (
+            "தெளிப்பு பாதுகாப்பு எச்சரிக்கை: நேரடி காற்று/மழை தரவு தற்காலிகமாக கிடைக்கவில்லை. "
+            "வயலில் காற்று வேகம் குறைவாகவும் மழை வாய்ப்பின்றியும் உள்ளதை உறுதி செய்த பின்னரே தெளிக்கவும்."
+        )
     return schemas.SprayWindowResponse(
         is_safe_now=eval_res["is_safe_now"],
         current_wind_kmh=wind,
@@ -1251,6 +1432,12 @@ def get_weather_history(
 
     history = OpenMeteoAdapter.get_historical(lat, lon, days_back=days_back)
     if history.get("status") != "LIVE_SUCCESS":
+        archive_hist = HistoricalArchiveService.get_nearest_era5_history(lat, lon, days_back=days_back)
+        if archive_hist is not None:
+            if target_field is not None:
+                archive_hist["field_id"] = target_field.id
+                archive_hist["field_name"] = target_field.name
+            return archive_hist
         raise HTTPException(
             status_code=503,
             detail=history.get("error_note") or "Historical weather is temporarily unavailable from Open-Meteo.",
@@ -1322,15 +1509,49 @@ def get_mandi_rates(commodity: Optional[str] = None, db: Session = Depends(get_d
     query = db.query(models.MandiPriceModel)
     if commodity:
         query = query.filter(models.MandiPriceModel.commodity.ilike(f"%{commodity}%"))
-    return query.all()
+    rows = query.all()
+    if rows:
+        return rows
+    # Zero-Empty-Intelligence fallback: return verified archive / comparable benchmark row instead of []
+    target_comm = commodity or "Paddy"
+    mkt = UnifiedIntelligenceService.resolve_market(commodity=target_comm, db=db)
+    return [
+        schemas.MandiPriceSchema(
+            id=0,
+            commodity=mkt.get("commodity") or target_comm,
+            mandi_name=mkt.get("source") or "Regional Benchmark",
+            state="Tamil Nadu / Benchmark",
+            min_price=float(mkt.get("min_price") or 0.0),
+            max_price=float(mkt.get("max_price") or 0.0),
+            modal_price=float(mkt.get("modal_price_per_quintal") or 0.0),
+            price_unit="INR / Quintal (Reference)",
+            trend_pct=0.0,
+            recorded_date=str(mkt.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+        )
+    ]
 
 
 @app.get("/api/v1/mandi/rates/{commodity}", response_model=List[schemas.MandiPriceSchema])
 def get_commodity_mandi_rates(commodity: str, db: Session = Depends(get_db)):
     rates = db.query(models.MandiPriceModel).filter(models.MandiPriceModel.commodity.ilike(f"%{commodity}%")).all()
-    if not rates:
-        raise HTTPException(status_code=404, detail=f"No mandi price data found for {commodity}")
-    return rates
+    if rates:
+        return rates
+    # Zero-Empty-Intelligence fallback: serve verified archive / comparable regional benchmark instead of HTTP 404
+    mkt = UnifiedIntelligenceService.resolve_market(commodity=commodity, db=db)
+    return [
+        schemas.MandiPriceSchema(
+            id=0,
+            commodity=mkt.get("commodity") or commodity,
+            mandi_name=mkt.get("source") or "Regional Benchmark",
+            state="Regional / APMC Benchmark",
+            min_price=float(mkt.get("min_price") or 0.0),
+            max_price=float(mkt.get("max_price") or 0.0),
+            modal_price=float(mkt.get("modal_price_per_quintal") or 0.0),
+            price_unit="INR / Quintal (Reference)",
+            trend_pct=0.0,
+            recorded_date=str(mkt.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+        )
+    ]
 
 
 # -------------------------------------------------------------
@@ -1452,6 +1673,14 @@ def create_drawn_field(
         db=db,
         boundary_wkt=boundary_wkt,
     )
+    _ensure_no_duplicate_field(
+        user_id=user.id,
+        name=name,
+        boundary_wkt=boundary_wkt,
+        centroid_lat=centroid_info["centroid_latitude"],
+        centroid_lon=centroid_info["centroid_longitude"],
+        db=db,
+    )
 
     actual_sowing = sowing_date if isinstance(sowing_date, str) else datetime.utcnow().strftime("%Y-%m-%d")
     actual_crop = crop_type if isinstance(crop_type, str) else "Paddy (Rice)"
@@ -1558,12 +1787,20 @@ def get_field_sowing_recommendation(
     actual_soil = soil_type if isinstance(soil_type, str) else "Loam"
 
     area_ha = round(field.area_acres / 2.47105, 3)
-    return SeedSowingEngine.get_recommendation(
+    rec = SeedSowingEngine.get_recommendation(
         crop_preference=field.crop_type,
         area_hectares=area_ha,
         soil_type=actual_soil,
         season=actual_season
     )
+    try:
+        from ml.inference.service import ml_inference_service
+        wx = UnifiedIntelligenceService.resolve_weather(field.latitude, field.longitude, field=field, db=db)
+        risks = ml_inference_service.predict_agro_weather_risks(field.latitude, field.longitude, wx)
+        rec["ml_sowing_adequacy"] = (risks.get("predictions") or {}).get("sowing_14d_moisture_adequacy")
+    except Exception:
+        pass
+    return rec
 
 
 @app.get("/api/v1/fields/{field_id}/satellite-live")
@@ -1995,14 +2232,14 @@ def get_mandi_prices(
         commodity=commodity, district=district, state=state, db=db
     )
     return {
-        "status": "AVAILABLE" if prices else "UNAVAILABLE",
-        "source": "AGMARKNET / data.gov.in",
+        "status": "AVAILABLE" if prices else "HISTORICAL_FALLBACK",
+        "source": "AGMARKNET / data.gov.in" if prices else (fallback_guidance or {}).get("source", "Historical & Comparable Market Guide"),
         "is_configured": adapter.is_configured,
         "total_records": len(prices),
         "message": (
             "Verified current mandi records retrieved from data.gov.in."
             if prices else
-            "Current live mandi prices are unavailable; showing historical/comparable reference guidance without substituting live quotes."
+            (fallback_guidance or {}).get("farmer_message") or "Showing verified historical and comparable regional market guidance (not live spot quotes)."
         ),
         "records": prices,
         "fallback_guidance": fallback_guidance,
@@ -2075,6 +2312,11 @@ def register_device_token(
     token_str = request.fcm_token.strip()
     if not token_str:
         raise HTTPException(status_code=400, detail="FCM registration token cannot be empty.")
+    if len(token_str) < 20 or any(ch.isspace() for ch in token_str):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid FCM registration token format: token must be at least 20 characters with no whitespace.",
+        )
 
     existing_device = db.query(models.DeviceTokenModel).filter(
         models.DeviceTokenModel.fcm_token == token_str
@@ -2563,8 +2805,10 @@ _VALID_OBS_TYPES = {
     "soil_sensor",
     "soil_test_npk",
     "weather",
+    "rainfall",
     "crop_stage",
     "pest_disease",
+    "pest_sighting",
     "yield_record",
     "market_price",
 }
@@ -2771,4 +3015,158 @@ def get_market_fallback_guidance(
     return UnifiedIntelligenceService.resolve_market(
         commodity=commodity, district=district, state=state, field=field, db=db
     )
+
+
+# -------------------------------------------------------------
+# 19. Real-Data ML Registry, Crop Suitability & Weather Risks
+# -------------------------------------------------------------
+@app.get("/api/v1/ml/registry")
+def get_ml_model_registry():
+    """
+    Expose transparent Model Cards, real dataset provenance, sample counts, held-out evaluation
+    metrics, and live inference monitoring statistics (no secrets).
+    """
+    from ml.inference.service import ml_inference_service
+    return ml_inference_service.get_registry_overview()
+
+
+@app.get("/api/v1/intelligence/crop-recommendation")
+def get_ml_crop_recommendation(
+    field_id: Optional[int] = Query(None, description="Registered field ID"),
+    lat: Optional[float] = Query(None, description="Latitude"),
+    lon: Optional[float] = Query(None, description="Longitude"),
+    soil_type: str = Query("Loam", description="Soil texture"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Climate-regional crop suitability ML recommendation trained on real ICRISAT 1990-2017
+    district regimes & NASA POWER climate, adjusted for parcel soil texture and Soil Health Card NPK.
+    """
+    from ml.inference.service import ml_inference_service
+
+    target_lat = lat
+    target_lon = lon
+    target_soil = soil_type
+    soil_npk = None
+    field = None
+
+    if field_id is not None:
+        field = get_field_with_ownership(field_id, user, db)
+        target_lat = field.latitude
+        target_lon = field.longitude
+        target_soil = field.soil_type or soil_type
+        obs = (
+            db.query(models.FarmerObservationModel)
+            .filter(
+                models.FarmerObservationModel.field_id == field.id,
+                models.FarmerObservationModel.observation_type == "soil_test_npk",
+            )
+            .order_by(models.FarmerObservationModel.recorded_at.desc())
+            .first()
+        )
+        if obs and obs.payload_json:
+            try:
+                soil_npk = json.loads(obs.payload_json)
+            except Exception:
+                soil_npk = None
+
+    if target_lat is None or target_lon is None:
+        raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
+
+    wx = UnifiedIntelligenceService.resolve_weather(target_lat, target_lon, field=field, db=db)
+    return ml_inference_service.predict_crop_suitability(
+        latitude=target_lat,
+        longitude=target_lon,
+        weather_ctx=wx,
+        soil_type=target_soil,
+        soil_npk=soil_npk,
+    )
+
+
+@app.get("/api/v1/intelligence/weather-risks")
+def get_ml_weather_risks(
+    field_id: Optional[int] = Query(None, description="Registered field ID"),
+    lat: Optional[float] = Query(None, description="Latitude"),
+    lon: Optional[float] = Query(None, description="Longitude"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Calibrated ERA5 agricultural risk probabilities: 48h heavy rainfall, 48h heat stress,
+    7d dry spell, 14d sowing moisture adequacy, and next-day morning spray suitability.
+    """
+    from ml.inference.service import ml_inference_service
+
+    target_lat = lat
+    target_lon = lon
+    field = None
+    if field_id is not None:
+        field = get_field_with_ownership(field_id, user, db)
+        target_lat = field.latitude
+        target_lon = field.longitude
+
+    if target_lat is None or target_lon is None:
+        raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
+
+    wx = UnifiedIntelligenceService.resolve_weather(target_lat, target_lon, field=field, db=db)
+    return ml_inference_service.predict_agro_weather_risks(
+        latitude=target_lat,
+        longitude=target_lon,
+        weather_ctx=wx,
+    )
+
+
+@app.get("/api/v1/intelligence/disease-risk/{field_id}")
+def get_field_disease_risk(
+    field_id: int,
+    language: str = Query("en", description="en or ta"),
+    user: models.UserModel = Depends(get_current_user_strict),
+    db: Session = Depends(get_db),
+):
+    """
+    Agronomic pest & disease screening indicator computed from weather, growth stage,
+    canopy observations, and farmer scouting notes (explicitly tagged RULE_BASED_SCREENING,
+    NEVER a fabricated visual plant-pathology diagnosis).
+    """
+    field = get_field_with_ownership(field_id, user, db)
+    weather_ctx = UnifiedIntelligenceService.resolve_weather(field.latitude, field.longitude, field=field, db=db)
+    sm_ctx = UnifiedIntelligenceService.resolve_soil_moisture(field=field, db=db, weather_forecast=weather_ctx)
+    sat = (
+        db.query(models.SatelliteRecordModel)
+        .filter(
+            models.SatelliteRecordModel.field_id == field.id,
+            models.SatelliteRecordModel.is_sample == False,  # noqa: E712
+        )
+        .order_by(models.SatelliteRecordModel.id.desc())
+        .first()
+    )
+    observations = (
+        db.query(models.FarmerObservationModel)
+        .filter(models.FarmerObservationModel.field_id == field.id)
+        .order_by(models.FarmerObservationModel.recorded_at.desc())
+        .limit(5)
+        .all()
+    )
+    spray_eval = evaluate_spray_safety(
+        wind_kmh=float(weather_ctx.get("wind_speed_kmh") or 10.0),
+        rain_prob_pct=float(weather_ctx.get("precipitation_probability_pct") or 15.0),
+        temp_c=float(weather_ctx.get("temperature_c") or 29.0),
+        humidity_pct=float(weather_ctx.get("humidity_percent") or 65.0),
+        crop_type=field.crop_type or "general",
+        wind_gusts_kmh=float(weather_ctx.get("wind_gusts_kmh") or weather_ctx.get("wind_speed_kmh") or 12.0),
+    )
+    if int(weather_ctx.get("fallback_level") or 1) >= 4:
+        spray_eval["is_safe_now"] = False
+    return DiseaseRiskService.evaluate_field_risk(
+        field=field,
+        weather_ctx=weather_ctx,
+        spray_ctx=spray_eval,
+        soil_moisture_ctx=sm_ctx,
+        sat_record=sat,
+        observations=observations,
+        language=language,
+    )
+
+
 

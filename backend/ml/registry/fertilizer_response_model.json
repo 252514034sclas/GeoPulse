@@ -1,0 +1,29 @@
+{
+  "model_name": "fertilizer_response_model",
+  "engine": "fertilizer_and_nutrient",
+  "version": "1.0.0-pipeline",
+  "algorithm": "ICAR / TNAU STCR Scientific Dosage Engine + Zenodo 5026751 Trial Pipeline",
+  "promotion_status": "SCIENTIFIC_ENGINE_PRESERVED",
+  "training_dataset": "Zenodo 5026751 Rice N-Rate Trial Pipeline (224 validated plots, 10 site-years, CC0-1.0); 0 Indian ICAR STCR DB rows",
+  "dataset_license": "CC0 1.0 / ICAR / TNAU Public Extension Guidelines",
+  "training_period": "Pending paired Indian Soil Health Card + harvest yield trials",
+  "target_variable": "Incremental kg yield per kg N/P/K applied",
+  "geographic_applicability": "Tamil Nadu & India ICAR/TNAU extension norms",
+  "crop_applicability": [
+    "Corn",
+    "Paddy",
+    "Wheat",
+    "Soybean",
+    "Groundnut",
+    "Cotton",
+    "Sugarcane",
+    "Banana"
+  ],
+  "intended_use": "Retain deterministic ICAR/TNAU N-P-K and STCR multiplier formulas + ingest_fertilizer_trials.py trial schema",
+  "prohibited_use": "NEVER train ML on FertilizerCalculator formula outputs or override basal/split agronomic safety caps",
+  "known_limitations": [
+    "Validated open trial dataset originates from US rice N-rate trials (10 site-years); 0 paired Tamil Nadu STCR field rows exist yet.",
+    "ISRIC SoilGrids REST API timed out at 20s during ingestion; requires live farmer Soil Health Card NPK inputs."
+  ],
+  "saved_at_utc": "2026-12-08T04:35:09.364743+00:00"
+}

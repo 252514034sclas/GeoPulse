@@ -1,0 +1,99 @@
+{
+  "engine": "tn_cotton_market_4w",
+  "algorithm": "random_forest_log_return_4w",
+  "promotion_status": "RESEARCH_PROTOTYPE_PERSISTENCE_COMPETITIVE",
+  "training_dataset": "Zenodo 20152373 Salem & Perambalur TN Cotton Weekly Price & Weather (2010-2025)",
+  "dataset_license": "CC BY 4.0",
+  "split_strategy": "Chronological holdout (<=2022 train, 2023-2024 val, 2025 test)",
+  "sample_counts": {
+    "train": 1340,
+    "val": 210,
+    "test": 96
+  },
+  "target_variable": "target_price_4w_inr_qtl (Cotton 4-week ahead price INR/quintal)",
+  "features": [
+    "woy_sin",
+    "woy_cos",
+    "tmin",
+    "tmax",
+    "rf_mm",
+    "rh_pct",
+    "rf_4w",
+    "tmax_4w",
+    "rh_4w",
+    "price_t0_inr_qtl",
+    "ret_1w",
+    "ret_4w",
+    "ret_8w",
+    "roll_mean_8w",
+    "roll_std_8w",
+    "district"
+  ],
+  "baselines": {
+    "persistence": {
+      "mae": 209.8707,
+      "rmse": 280.241,
+      "r2": 0.918,
+      "mape_pct": 3.183,
+      "smape_pct": 3.203,
+      "residual_mean": 21.1507,
+      "residual_std": 279.4417,
+      "n_samples": 96
+    }
+  },
+  "candidate_validation_metrics": {
+    "ridge": {
+      "mae": 311.4371,
+      "rmse": 461.243,
+      "r2": 0.6002,
+      "mape_pct": 4.818,
+      "smape_pct": 4.866,
+      "residual_mean": 66.2177,
+      "residual_std": 456.465,
+      "n_samples": 210
+    },
+    "random_forest": {
+      "mae": 305.9705,
+      "rmse": 487.6938,
+      "r2": 0.553,
+      "mape_pct": 4.751,
+      "smape_pct": 4.844,
+      "residual_mean": 81.0279,
+      "residual_std": 480.9155,
+      "n_samples": 210
+    },
+    "lightgbm": {
+      "mae": 315.3192,
+      "rmse": 487.8141,
+      "r2": 0.5528,
+      "mape_pct": 4.91,
+      "smape_pct": 4.965,
+      "residual_mean": 65.3354,
+      "residual_std": 483.4189,
+      "n_samples": 210
+    }
+  },
+  "test_metrics": {
+    "mae": 220.2416,
+    "rmse": 286.3143,
+    "r2": 0.9144,
+    "mape_pct": 3.319,
+    "smape_pct": 3.346,
+    "residual_mean": 44.2406,
+    "residual_std": 282.8757,
+    "n_samples": 96
+  },
+  "geographic_applicability": "Salem & Perambalur, Tamil Nadu",
+  "crop_applicability": [
+    "Cotton"
+  ],
+  "intended_use": "Tamil Nadu cotton 4-week price benchmark vs persistence",
+  "prohibited_use": "Only covers 2 TN cotton districts through 2025; do not treat as guaranteed clearing price",
+  "known_limitations": [
+    "Limited to Salem and Perambalur districts (1,646 weeks total) ending 2025."
+  ],
+  "model_name": "tn_cotton_weekly_price_regressor",
+  "version": "1.0.0",
+  "artifact_path": "ml/models/tn_cotton_weekly_price_regressor__1.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:32:04.792643+00:00"
+}

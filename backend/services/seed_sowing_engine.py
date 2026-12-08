@@ -196,6 +196,27 @@ class SeedSowingEngine:
                     "source_reference": "TNAU National Pulses Research Centre (NPRC) Vamban"
                 }
             ]
+        },
+        "banana": {
+            "name": "Banana (Tissue Culture / Suckers)",
+            "varieties": [
+                {
+                    "variety_name": "Grand Naine (G9 Tissue Culture) / Poovan",
+                    "season": "Year-round (Peak: Feb - Apr & Aug - Sep planting)",
+                    "duration_days": "330 - 365 Days (11 - 12 Months)",
+                    "suitable_soils": ["Deep Well-Drained Loam", "Alluvial", "Clay Loam"],
+                    "seed_rate_kg_per_ha": 0.0,
+                    "seed_rate_kg_per_acre": 0.0,
+                    "planting_material_note": "Planted using ~1,200 - 1,450 tissue-culture plants or healthy sword suckers per acre (NOT sown by seed kg).",
+                    "spacing_cm": "180 cm x 180 cm (or paired-row drip spacing 150 cm x 150 cm)",
+                    "sowing_depth_cm": "Pit planting 30 cm x 30 cm x 30 cm",
+                    "expected_yield_quintals_per_acre": "180 - 260 Quintals (18 - 26 Tonnes)",
+                    "recommended_sowing_window": "Feb - Apr or Aug - Sep (avoid stagnant monsoon waterlogging)",
+                    "soil_preparation": "Dig 30 cm pits, enrich with 10 kg FYM + Trichoderma per pit, and treat suckers against nematodes/weevil before planting.",
+                    "water_requirement_mm": "1,600 - 2,000 mm across crop cycle (frequent light drip preferred)",
+                    "source_reference": "TNAU Horticultural College & ICAR-NRCB (National Research Centre for Banana, Tiruchirappalli)"
+                }
+            ]
         }
     }
 
@@ -209,23 +230,59 @@ class SeedSowingEngine:
         irrigation_access: str = "Irrigated"
     ) -> Dict[str, Any]:
         """
-        Calculate total kilograms of seed required based on field area in hectares and acres.
-        Formula: Total Seeds (kg) = Seed Rate (kg/ha) * Field Area (ha)
+        Calculate sowing seed or planting material quantity based on field area.
+        Avoids silently substituting Corn/Maize for unrecognized crops (DEF-007).
         """
-        crop_key = "corn"
+        pref_lower = (crop_preference or "").lower()
+        aliases = {"rice": "paddy", "maize": "corn", "peanut": "groundnut", "blackgram": "urad"}
+        crop_key: Optional[str] = None
         for k in cls.VARIETY_DATABASE:
-            if k in crop_preference.lower():
+            if k in pref_lower:
                 crop_key = k
                 break
+        if crop_key is None:
+            for alias, target in aliases.items():
+                if alias in pref_lower and target in cls.VARIETY_DATABASE:
+                    crop_key = target
+                    break
+
+        area_acres = round(area_hectares * 2.47105, 2)
+        if crop_key is None:
+            return {
+                "crop_name": crop_preference or "Unspecified Crop",
+                "field_area_ha": area_hectares,
+                "field_area_acres": area_acres,
+                "recommended_variety": f"Consult local KVK / TNAU guide for {crop_preference or 'this crop'}",
+                "season": season,
+                "duration": "Varies by regional variety",
+                "soil_suitability": f"Verify local drainage and pH compatibility on {soil_type} soil with your KVK officer.",
+                "recommended_sowing_window": "Confirm regional planting calendar with local KVK / horticulture office",
+                "soil_preparation_steps": "Prepare fine well-drained seedbed or planting pits with well-decomposed FYM before planting.",
+                "seed_rate_per_ha_kg": 0.0,
+                "seed_rate_per_acre_kg": 0.0,
+                "total_seed_required_kg": 0.0,
+                "approx_bags_needed": "Verify local nursery/seed count (crop-specific spacing)",
+                "planting_geometry": "Follow local ICAR/SAU crop spacing recommendation",
+                "sowing_depth": "Crop-dependent",
+                "expected_yield_range": "Verify regional seasonal range with KVK",
+                "total_water_requirement": "Dependent on crop cycle & irrigation method",
+                "calculation_formula": "No verified seed-rate profile loaded for this crop — avoided substituting an unrelated grain crop.",
+                "authoritative_source": "GeoPulse Safe Agronomic Guard (Call Kisan Call Center 1800-180-1551 for specialty crops)",
+                "data_confidence": "Provisional — Crop Not In Seed Database",
+            }
 
         crop_info = cls.VARIETY_DATABASE[crop_key]
         variety = crop_info["varieties"][0]
 
         seed_rate_ha = variety["seed_rate_kg_per_ha"]
         total_seeds_kg = round(seed_rate_ha * area_hectares, 1)
-
-        area_acres = round(area_hectares * 2.47105, 2)
-        total_bags_approx = math.ceil(total_seeds_kg / 25.0)  # Standard 25kg or 4kg bags
+        is_vegetative = seed_rate_ha == 0.0 and "planting_material_note" in variety
+        if is_vegetative:
+            suckers_total = max(1, int(round(area_acres * 1300)))
+            bags_label = f"~{suckers_total} healthy suckers / tissue-culture plantlets (~1,300/acre)"
+        else:
+            total_bags_approx = math.ceil(total_seeds_kg / 25.0)
+            bags_label = f"{total_bags_approx} standard bags"
 
         return {
             "crop_name": crop_info["name"],
@@ -240,12 +297,15 @@ class SeedSowingEngine:
             "seed_rate_per_ha_kg": seed_rate_ha,
             "seed_rate_per_acre_kg": variety["seed_rate_kg_per_acre"],
             "total_seed_required_kg": total_seeds_kg,
-            "approx_bags_needed": f"{total_bags_approx} standard bags",
+            "approx_bags_needed": bags_label,
             "planting_geometry": variety["spacing_cm"],
             "sowing_depth": variety["sowing_depth_cm"],
             "expected_yield_range": variety["expected_yield_quintals_per_acre"],
             "total_water_requirement": variety["water_requirement_mm"],
-            "calculation_formula": "Total Seed Quantity (kg) = Recommended Seed Rate (kg/ha) × Field Area (ha)",
+            "calculation_formula": variety.get(
+                "planting_material_note",
+                "Total Seed Quantity (kg) = Recommended Seed Rate (kg/ha) × Field Area (ha)",
+            ),
             "authoritative_source": variety["source_reference"],
             "data_confidence": "Authoritative Package of Practices (Verified State University & ICAR Data)"
         }

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.geopulse.app.*
 import com.geopulse.app.notifications.NotificationRepository
+import kotlinx.coroutines.launch
 
 // -------------------------------------------------------------------------
 // Design System Tokens (Farmer-First Palette with High-Contrast Readability)
@@ -131,6 +132,8 @@ fun PremiumHomeScreen(
     val isTamil = com.geopulse.app.util.GeoLanguageManager.isTamil
     val repo = remember { com.geopulse.app.network.GeoPulseRepository() }
 
+    val coroutineScope = rememberCoroutineScope()
+    var fieldsList by remember { mutableStateOf<List<com.geopulse.app.network.FieldDto>>(emptyList()) }
     var activeField by remember { mutableStateOf<com.geopulse.app.network.FieldDto?>(null) }
     var satHealth by remember { mutableStateOf<com.geopulse.app.network.SatelliteRecordDto?>(null) }
     var soilMoisture by remember { mutableStateOf<com.geopulse.app.network.SoilMoistureDto?>(null) }
@@ -138,19 +141,27 @@ fun PremiumHomeScreen(
     var sprayWindow by remember { mutableStateOf<com.geopulse.app.network.SprayWindowDto?>(null) }
     var isSyncing by remember { mutableStateOf(true) }
 
+    suspend fun loadFieldTelemetry(field: com.geopulse.app.network.FieldDto?) {
+        weatherDto = repo.getCurrentWeather(fieldId = field?.id)
+        sprayWindow = repo.getSprayWindow(fieldId = field?.id)
+        if (field != null) {
+            satHealth = repo.getSatelliteHealth(field.id)
+            soilMoisture = repo.getSatelliteMoisture(field.id)
+        } else {
+            satHealth = null
+            soilMoisture = null
+        }
+    }
+
     LaunchedEffect(Unit) {
         isSyncing = true
         try {
             val summary = repo.getDashboardSummary()
             val fields = if (summary.fields.isNotEmpty()) summary.fields else repo.getFields()
+            fieldsList = fields
             val resolved = com.geopulse.app.network.UserSession.resolveSelectedField(context, fields)
             activeField = resolved
-            weatherDto = summary.weather ?: repo.getCurrentWeather(fieldId = resolved?.id)
-            sprayWindow = repo.getSprayWindow(fieldId = resolved?.id)
-            if (resolved != null) {
-                satHealth = repo.getSatelliteHealth(resolved.id)
-                soilMoisture = repo.getSatelliteMoisture(resolved.id)
-            }
+            loadFieldTelemetry(resolved)
         } catch (_: Exception) {
         } finally {
             isSyncing = false
@@ -202,6 +213,22 @@ fun PremiumHomeScreen(
                 item {
                     FieldMapCard(
                         colors = colors,
+                        syncedSatHealth = satHealth,
+                        syncedSoilMoisture = soilMoisture,
+                        onFieldSelected = { parcel ->
+                            val matched = fieldsList.firstOrNull { it.id == parcel.id }
+                            if (matched != null && matched.id != activeField?.id) {
+                                activeField = matched
+                                coroutineScope.launch {
+                                    isSyncing = true
+                                    try {
+                                        loadFieldTelemetry(matched)
+                                    } finally {
+                                        isSyncing = false
+                                    }
+                                }
+                            }
+                        },
                         onMapClick = onFieldMapClick,
                         onFieldBoundaryClick = onFieldBoundaryClick
                     )
@@ -462,6 +489,9 @@ private fun HomeHeader(
 @Composable
 private fun FieldMapCard(
     colors: PremiumColors,
+    syncedSatHealth: com.geopulse.app.network.SatelliteRecordDto?,
+    syncedSoilMoisture: com.geopulse.app.network.SoilMoistureDto?,
+    onFieldSelected: (FarmFieldParcel) -> Unit,
     onMapClick: () -> Unit,
     onFieldBoundaryClick: () -> Unit
 ) {
@@ -470,6 +500,9 @@ private fun FieldMapCard(
     InteractiveSatelliteFarmMap(
         modifier = Modifier.fillMaxWidth(),
         farmName = farmName,
+        syncedSatHealth = syncedSatHealth,
+        syncedSoilMoisture = syncedSoilMoisture,
+        onFieldSelected = onFieldSelected,
         onOpenFullGisMap = onMapClick,
         onDetailedHealthClick = { onFieldBoundaryClick() }
     )
@@ -506,13 +539,15 @@ private fun FarmConditionSection(
     }
     val cropSubtitle = when {
         satHealth?.ndviValue != null -> "NDVI: ${String.format(java.util.Locale.US, "%.2f", satHealth.ndviValue)} (${satHealth.recordedDate})"
-        satHealth != null -> if (isTamil) "மேகமூட்டம் / FAO-56 செயல்" else "${satHealth.dataType ?: "METADATA_ONLY"} · FAO-56 active"
-        else -> if (isTamil) "செயற்கைக்கோள் காத்திருப்பு" else "Awaiting satellite pass"
+        satHealth != null -> if (isTamil) "மேகமூட்டம் / வானிலை அடிப்படையில்" else "Using weather & soil water balance"
+        else -> if (isTamil) "செயற்கைக்கோள் காத்திருப்பு" else "Awaiting clear satellite pass"
     }
 
-    val moisturePct = soilMoisture?.moisturePercentage?.toInt()
+    val moistureOfflineFallback = soilMoisture?.id == 0 && (soilMoisture.fallbackLevel ?: 0) >= 5
+    val moisturePct = if (moistureOfflineFallback) null else soilMoisture?.moisturePercentage?.toInt()
     val soilValue = when {
         isSyncing -> if (isTamil) "இணைக்கிறது..." else "Syncing..."
+        moistureOfflineFallback -> if (isTamil) "இணைப்பு இல்லை" else "Offline"
         moisturePct != null -> {
             val stLabel = if (moisturePct >= 50) (if (isTamil) "போதுமானது" else "Optimal")
             else if (moisturePct >= 30) (if (isTamil) "மிதமானது" else "Moderate")
@@ -522,7 +557,10 @@ private fun FarmConditionSection(
         else -> if (isTamil) "கிடைக்கவில்லை" else "Unavailable"
     }
     val soilSubtitle = when {
-        soilMoisture != null -> if (isTamil) "Open-Meteo NWP வேர் ஈரப்பதம்" else "Open-Meteo NWP Model"
+        moistureOfflineFallback -> if (isTamil) "மண் ஈரப்பதத்தை கைமுறையாக சரிபார்க்கவும்" else "Offline — inspect topsoil"
+        soilMoisture?.informationType == "MEASURED" -> if (isTamil) "வயல் மண் சென்சார் (அளவீடு)" else "Measured Field Sensor"
+        soilMoisture?.informationType == "USER_REPORTED" -> if (isTamil) "உழவர் வயல் பதிவு" else "Farmer Field Report"
+        soilMoisture != null -> if (isTamil) "வானிலை & மண் மாதிரி மதிப்பீடு" else "Modelled Soil Balance"
         else -> if (isTamil) "வயலைத் தேர்ந்தெடுக்கவும்" else "Select parcel to evaluate"
     }
 
@@ -547,7 +585,13 @@ private fun FarmConditionSection(
         if (isTamil) "நேரடி வானிலை" else "Live Open-Meteo NWP"
     }
 
-    val alertsValue = if (isTamil) "$activeNotificationsCount அறிவிப்புகள்" else "$activeNotificationsCount Notices"
+    val alertsValue = if (isTamil) {
+        "$activeNotificationsCount அறிவிப்புகள்"
+    } else if (activeNotificationsCount == 1) {
+        "1 Notice"
+    } else {
+        "$activeNotificationsCount Notices"
+    }
     val latestAlertTitle = currentNotifications.firstOrNull()?.title
         ?: (if (isTamil) "விழிப்பூட்டல் மையம்" else "Open Alert Center")
 
@@ -560,13 +604,16 @@ private fun FarmConditionSection(
             Text(
                 text = if (isTamil) "பண்ணை நிலைமை" else "Farm Condition",
                 color = colors.textPrimary,
-                fontSize = 16.5.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = if (isTamil) 15.sp else 16.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Text(
                 text = if (isTamil) "நேரடி செயற்கைக்கோள் & வானிலை" else "Live Telemetry & Model Status",
                 color = colors.textSecondary,
-                fontSize = 11.sp
+                fontSize = 10.5.sp,
+                lineHeight = 13.5.sp,
+                maxLines = 2
             )
         }
 
@@ -645,9 +692,21 @@ private fun ConditionStatusCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = colors.cardBg,
-        border = BorderStroke(1.dp, colors.cardBorder)
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            tint.copy(alpha = 0.06f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -714,8 +773,12 @@ private fun TodaysAdviceSection(
 ) {
     val context = LocalContext.current
     val fieldLabel = activeField?.name ?: (if (isTamil) "உங்கள் வயல்" else "your field")
-    val moistureText = soilMoisture?.let { "${it.moisturePercentage.toInt()}% (${it.status})" }
-        ?: (if (isTamil) "கணக்கிடப்படுகிறது" else "evaluating")
+    val moistureOffline = soilMoisture?.id == 0 && (soilMoisture.fallbackLevel ?: 0) >= 5
+    val moistureText = when {
+        moistureOffline -> if (isTamil) "இணைப்பு இல்லை (கைமுறையாக மண்ணைச் சரிபார்க்கவும்)" else "offline — check soil moisture directly"
+        soilMoisture != null -> "${soilMoisture.moisturePercentage.toInt()}% (${soilMoisture.status})"
+        else -> if (isTamil) "மதிப்பிடப்படுகிறது" else "evaluating"
+    }
     val sprayVerdict = sprayWindow?.let { if (isTamil) (it.verdictTa ?: it.verdict) else it.verdict }
         ?: (if (isTamil) "மருந்து தெளிப்பு நேரம் வானிலை அடிப்படையில் மதிப்பிடப்படுகிறது." else "Evaluating spray timing against live wind and rain conditions.")
     val nextWin = sprayWindow?.let {
@@ -739,6 +802,7 @@ private fun TodaysAdviceSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -756,7 +820,7 @@ private fun TodaysAdviceSection(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isTamil) "இன்றைய வேளாண் ஆலோசனை" else "TODAY'S FARM ADVICE",
                             color = colors.lime,
@@ -781,7 +845,9 @@ private fun TodaysAdviceSection(
                         color = colors.lime,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -940,6 +1006,7 @@ private fun UpcomingTaskOrWarningSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -957,7 +1024,7 @@ private fun UpcomingTaskOrWarningSection(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isTamil) "அடுத்த வயல் செயல்பாடு" else "UPCOMING FARM ACTIVITY",
                             color = colors.lime,
@@ -982,7 +1049,9 @@ private fun UpcomingTaskOrWarningSection(
                         color = colors.lime,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
             }

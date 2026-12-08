@@ -1,0 +1,96 @@
+{
+  "audit_title": "Task 4 \u2014 Deep Market Generalization, Seasonality & Horizon Audit",
+  "tn_cotton_2010_2025": {
+    "horizon_comparison": {
+      "1_week_ahead": {
+        "n_test": 200,
+        "persistence_rmse": 257.459,
+        "persistence_mae": 172.65,
+        "rf_rmse": 258.633,
+        "rf_mae": 174.56,
+        "ml_beats_persistence_rmse": false
+      },
+      "4_week_ahead": {
+        "n_test": 200,
+        "persistence_rmse": 379.316,
+        "persistence_mae": 269.19,
+        "rf_rmse": 405.593,
+        "rf_mae": 279.46,
+        "ml_beats_persistence_rmse": false
+      }
+    },
+    "leave_one_district_out_4w": {
+      "Perambalur": {
+        "n": 823,
+        "persistence_rmse": 211.029,
+        "cross_district_rf_rmse": 241.266
+      },
+      "Salem": {
+        "n": 823,
+        "persistence_rmse": 692.081,
+        "cross_district_rf_rmse": 699.653
+      }
+    }
+  },
+  "wfp_2026_10_analysis": {
+    "per_commodity_2025_2026": [
+      {
+        "commodity": "Lentils (moong)",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 0.546,
+        "seasonal_median_rmse_inr_kg": 0.593,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Lentils (urad)",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 1.401,
+        "seasonal_median_rmse_inr_kg": 1.407,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Onions",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 5.405,
+        "seasonal_median_rmse_inr_kg": 5.44,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Potatoes",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 1.575,
+        "seasonal_median_rmse_inr_kg": 1.234,
+        "seasonal_beats_persistence": true
+      },
+      {
+        "commodity": "Rice",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 0.779,
+        "seasonal_median_rmse_inr_kg": 0.779,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Sugar",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 2.168,
+        "seasonal_median_rmse_inr_kg": 2.168,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Tomatoes",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 6.693,
+        "seasonal_median_rmse_inr_kg": 7.882,
+        "seasonal_beats_persistence": false
+      },
+      {
+        "commodity": "Wheat",
+        "n_test": 105,
+        "persistence_rmse_inr_kg": 0.317,
+        "seasonal_median_rmse_inr_kg": 0.317,
+        "seasonal_beats_persistence": false
+      }
+    ],
+    "reason_ml_does_not_consistently_beat_persistence": "Monthly food & cotton commodity prices closely follow a random-walk / martingale process at 1m and 4w horizons: macro inflation, MSP announcements, export policy, and local arrivals variance exceed slow seasonal autocorrelation (lag-1 price explains R2 > 0.91\u20130.99 alone). Weak tree models stay gated behind verified latest observations & regional bands."
+  }
+}

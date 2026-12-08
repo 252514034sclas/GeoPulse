@@ -167,7 +167,9 @@ class Screen7Activity : ComponentActivity() {
                                         this@Screen7Activity
                                     ) {
                                         com.geopulse.app.network.UserSession.clearSession(this@Screen7Activity)
-                                        startActivity(Intent(this@Screen7Activity, LoginActivity::class.java))
+                                        startActivity(Intent(this@Screen7Activity, LoginActivity::class.java).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                        })
                                         finish()
                                     }
                                 },
@@ -185,16 +187,42 @@ class Screen7Activity : ComponentActivity() {
                     )
                 }
 
-                Box(
+                val connMgr = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val activeNet = connMgr?.activeNetwork
+                val caps = if (activeNet != null) connMgr.getNetworkCapabilities(activeNet) else null
+                val isOnline = caps != null && (
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+                )
+
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .then(if (!isMapFullscreen) Modifier.statusBarsPadding() else Modifier)
+                        .then(if (!isMapFullscreen) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
                 ) {
-                    // Connected screen content transitions in sync with dragging
+                    if (!isOnline) {
+                        Surface(
+                            color = Color(0xFFFFF3CD),
+                            contentColor = Color(0xFF664D03),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Offline mode — showing saved farm records. Reconnect to refresh live weather & satellite checks.",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Connected screen content sits above the navigation dock so no cards are obscured
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                         userScrollEnabled = pagerState.currentPage != 1 && !isMapFullscreen
                     ) { page ->
                         when (page) {
@@ -286,15 +314,9 @@ class Screen7Activity : ComponentActivity() {
                         }
                     }
 
-                    // Physical Finger-Dragged Bottom Navigation Dock (No Tapping)
+                    // Physical Finger-Dragged Bottom Navigation Dock placed below pager content
                     if (!isMapFullscreen) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                        ) {
-                            DraggableBottomDock(pagerState = pagerState, coroutineScope = coroutineScope)
-                        }
+                        DraggableBottomDock(pagerState = pagerState, coroutineScope = coroutineScope)
                     }
                 }
             }
@@ -327,17 +349,21 @@ data class GisZone(
     val offsetFraction: Offset,
     val polygonPoints: List<Offset> = emptyList(),
     val geoPoints: List<LatLng> = emptyList(),
-    val irrigationVerdict: String = "Not available",
+    val irrigationVerdict: String = "Field Check Needed",
     val irrigationDepthMm: Double = 0.0,
     val irrigationVolumeLitres: Long = 0L,
     val irrigationVolumeM3: Double = 0.0,
-    val seedVariety: String = "Not available",
+    val seedVariety: String = "ICAR / Regional Standard",
     val seedRateKgHa: Double = 0.0,
     val totalSeedKg: Double = 0.0,
-    val approxBags: String = "Not available",
+    val approxBags: String = "Seasonal seed guide",
+    val irrigationExplanation: String = "",
+    val sowingWindow: String = "",
+    val plantingGeometry: String = "",
+    val sowingDepth: String = "",
     val spraySafe: Boolean = false,
-    val sprayExplanation: String = "Live spray window unavailable",
-    val source: String = "Source unavailable"
+    val sprayExplanation: String = "Verify calm wind (< 15 km/h) and dry sky visually before spraying",
+    val source: String = "Agro-climatic regional baseline"
 )
 
 val initialGisZones: List<GisZone> = emptyList()
@@ -380,6 +406,7 @@ fun FullGisMapTab(
     // Interactive GIS Drawing Mode State
     var isDrawingMode by remember { mutableStateOf(false) }
     val drawnGeoPoints = remember { mutableStateListOf<LatLng>() }
+    var lastDrawTapTimeMs by remember { mutableStateOf(0L) }
     var isSubmitting by remember { mutableStateOf(false) }
     var landValidation by remember { mutableStateOf<com.geopulse.app.network.LandValidationResponseDto?>(null) }
     var statusNotice by remember { mutableStateOf<String?>("Tap 'Trace Boundary' to mark your field border on the map.") }
@@ -392,36 +419,30 @@ fun FullGisMapTab(
             val summary = repository.getDashboardSummary()
             val loadedFields = if (summary.fields.isNotEmpty()) summary.fields else repository.getFields()
             if (loadedFields.isNotEmpty()) {
+                val savedFieldId = com.geopulse.app.network.UserSession.getSelectedFieldId(context)
                 loadedFields.forEach { field ->
                     if (zones.none { it.id == field.id.toString() || it.name == field.name }) {
                         val ha = field.areaAcres / 2.47105
-                        val parsedGeoPoints = if (!field.boundary.isNullOrEmpty()) {
+                        val parsedGeoPoints = if (!field.boundary.isNullOrBlank()) {
                             GeospatialMath.parseWktToLatLngList(field.boundary)
                         } else {
-                            val lat = field.latitude
-                            val lon = field.longitude
-                            listOf(
-                                LatLng(lat - 0.003, lon - 0.004),
-                                LatLng(lat - 0.003, lon + 0.004),
-                                LatLng(lat + 0.003, lon + 0.004),
-                                LatLng(lat + 0.003, lon - 0.004)
-                            )
+                            emptyList()
                         }
                         val avgMoistureText = if (summary.averageSoilMoisture > 0.0) {
-                            "${summary.averageSoilMoisture.toInt()}% (NWP)"
+                            "${summary.averageSoilMoisture.toInt()}% (Model)"
                         } else {
-                            "NWP / FAO-56"
+                            "Check Soil"
                         }
                         zones.add(
                             GisZone(
                                 id = field.id.toString(),
                                 name = field.name,
-                                acreage = "${String.format(java.util.Locale.US, "%.1f", field.areaAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", ha)} ha)",
+                                acreage = GeospatialMath.formatAreaPair(ha, field.areaAcres),
                                 hectares = ha,
                                 crop = field.cropType,
                                 cropHealth = "Tap Crop Health",
                                 moisture = avgMoistureText,
-                                status = field.status,
+                                status = if (field.status.equals("Healthy", ignoreCase = true)) "Verified Parcel" else field.status,
                                 offsetFraction = Offset(0.5f, 0.5f),
                                 polygonPoints = emptyList(),
                                 geoPoints = parsedGeoPoints,
@@ -429,8 +450,9 @@ fun FullGisMapTab(
                                 irrigationDepthMm = 0.0,
                                 irrigationVolumeLitres = 0L,
                                 seedVariety = "Crop Variety Guide",
-                                seedRateKgHa = 20.0,
-                                totalSeedKg = kotlin.math.round(20.0 * ha * 10.0) / 10.0,
+                                seedRateKgHa = 0.0,
+                                totalSeedKg = 0.0,
+                                approxBags = "Open Guide",
                                 spraySafe = summary.weather?.spraySafe ?: summary.sprayingSafeToday,
                                 sprayExplanation = summary.weather?.sprayAdvice ?: "Open Weather for live spray window",
                                 source = "Persisted Field Boundary (GeoPulse Database)"
@@ -438,15 +460,64 @@ fun FullGisMapTab(
                         )
                     }
                 }
-                if (selectedZone == null && zones.isNotEmpty()) {
-                    selectedZone = zones.firstOrNull()
+                val resolved = zones.firstOrNull { it.id == savedFieldId.toString() } ?: zones.firstOrNull()
+                if (resolved != null) {
+                    selectedZone = resolved
                 }
             }
         } catch (_: Exception) {}
     }
 
+    // Fetch live field-specific irrigation, sowing, satellite & moisture telemetry for selected parcel
+    LaunchedEffect(selectedZone?.id) {
+        val current = selectedZone ?: return@LaunchedEffect
+        val fieldId = current.id.toIntOrNull() ?: return@LaunchedEffect
+        try {
+            val irri = repository.getIrrigationRecommendation(fieldId)
+            val sow = repository.getSowingRecommendation(fieldId)
+            val sat = repository.getSatelliteHealth(fieldId)
+            val moist = repository.getSatelliteMoisture(fieldId)
+
+            val irrUi = com.geopulse.app.util.SecondaryScreenHelper.evaluateIrrigationUi(
+                recommendation = irri.irrigationRecommendation,
+                recommendationTa = irri.irrigationRecommendationTa,
+                recommendedDepthMm = irri.recommendedDepthMm,
+                totalWaterVolumeLitres = irri.totalWaterVolumeLitres,
+                fieldAreaHa = if (irri.fieldAreaHa > 0.0) irri.fieldAreaHa else current.hectares,
+                dailyCropWaterDemandMm = irri.dailyCropWaterDemandMm,
+                currentMoisturePct = irri.currentMoisturePct,
+                isTamil = false
+            )
+            val moistOffline = moist.id == 0 && (moist.fallbackLevel ?: 0) >= 5
+            val healthText = sat.ndviValue?.let { "${(it * 100).toInt()}% · ${sat.healthStatus}" } ?: "No Obs."
+            val moistureText = if (moistOffline) "Check Soil" else "${moist.moisturePercentage.toInt()}% (${moist.status})"
+            val updatedZone = current.copy(
+                cropHealth = healthText,
+                moisture = moistureText,
+                irrigationVerdict = irri.irrigationRecommendation,
+                irrigationDepthMm = irrUi.displayDepthMm ?: 0.0,
+                irrigationVolumeLitres = irrUi.displayVolumeLitres ?: 0L,
+                irrigationVolumeM3 = if (irrUi.waterNeeded) irri.totalWaterVolumeM3 else 0.0,
+                irrigationExplanation = irri.actionExplanation,
+                seedVariety = sow.recommendedVariety.ifBlank { current.crop },
+                seedRateKgHa = sow.seedRatePerHaKg,
+                totalSeedKg = sow.totalSeedRequiredKg,
+                approxBags = sow.approxBagsNeeded.ifBlank { "Open Guide" },
+                sowingWindow = sow.recommendedSowingWindow,
+                plantingGeometry = sow.plantingGeometry,
+                sowingDepth = sow.sowingDepth
+            )
+            val idx = zones.indexOfFirst { it.id == current.id }
+            if (idx >= 0) zones[idx] = updatedZone
+            if (selectedZone?.id == current.id) selectedZone = updatedZone
+        } catch (_: Exception) {}
+    }
+
     val liveArea = remember(drawnGeoPoints.size) {
         GeospatialMath.calculateGeodesicArea(drawnGeoPoints.toList())
+    }
+    val hasDrawSelfIntersection = remember(drawnGeoPoints.size) {
+        GeospatialMath.hasSelfIntersection(drawnGeoPoints.toList())
     }
 
     val isDark = ThemePreferences.isDarkTheme
@@ -622,23 +693,29 @@ fun FullGisMapTab(
                                         if (drawnGeoPoints.size >= 3) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = EmeraldPrimary.copy(alpha = 0.25f)
+                                                color = if (hasDrawSelfIntersection) RedAccent.copy(alpha = 0.25f) else EmeraldPrimary.copy(alpha = 0.25f)
                                             ) {
                                                 Text(
-                                                    text = "Area: ${String.format(java.util.Locale.US, "%.1f", liveArea.areaAcres)} ac (${String.format(java.util.Locale.US, "%.1f", liveArea.areaHectares)} ha)",
+                                                    text = if (hasDrawSelfIntersection) "Crossing Lines" else "Area: ${GeospatialMath.formatAreaPair(liveArea.areaHectares, liveArea.areaAcres)}",
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = LimeAccent
+                                                    color = if (hasDrawSelfIntersection) RedAccent else LimeAccent,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
                                     }
 
                                     Text(
-                                        text = "Tap corners on the map below. Connect at least 3 points to enclose your parcel.",
+                                        text = if (hasDrawSelfIntersection) {
+                                            "Boundary edges cross each other. Tap Undo and trace your plot corners in order around the field perimeter."
+                                        } else {
+                                            "Tap corners on the map below. Connect at least 3 points to enclose your parcel."
+                                        },
                                         fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (hasDrawSelfIntersection) RedAccent else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
                                     Row(
@@ -671,11 +748,12 @@ fun FullGisMapTab(
 
                                         Button(
                                             onClick = {
-                                                if (drawnGeoPoints.size >= 3) {
+                                                val cleanPts = GeospatialMath.sanitizeOpenRing(drawnGeoPoints.toList())
+                                                if (cleanPts.size >= 3 && !GeospatialMath.hasSelfIntersection(cleanPts)) {
                                                     coroutineScope.launch {
                                                         isSubmitting = true
                                                         statusNotice = "Checking satellite imagery and land maps to verify farmland..."
-                                                        val wkt = GeospatialMath.latLngListToWkt(drawnGeoPoints.toList())
+                                                        val wkt = GeospatialMath.latLngListToWkt(cleanPts)
                                                         val validation = repository.validateLandPolygon(wkt, liveArea.areaAcres)
                                                         landValidation = validation
 
@@ -713,23 +791,23 @@ fun FullGisMapTab(
                                                                 val createdZone = GisZone(
                                                                     id = "$fieldId",
                                                                     name = newField.name,
-                                                                    acreage = "${String.format(java.util.Locale.US, "%.1f", finalAcres)} Acres (${String.format(java.util.Locale.US, "%.1f", finalHa)} ha)",
+                                                                    acreage = GeospatialMath.formatAreaPair(finalHa, finalAcres),
                                                                     hectares = finalHa,
                                                                     crop = newField.cropType,
                                                                     cropHealth = "Verified farmland · Pending next pass",
-                                                                    moisture = "Synced",
+                                                                    moisture = "${irri.currentMoisturePct.toInt()}% (Model)",
                                                                     status = "Registered",
                                                                     offsetFraction = Offset(0.5f, 0.5f),
                                                                     polygonPoints = emptyList(),
-                                                                    geoPoints = drawnGeoPoints.toList(),
+                                                                    geoPoints = cleanPts,
                                                                     irrigationVerdict = irri.irrigationRecommendation,
                                                                     irrigationDepthMm = irri.recommendedDepthMm,
-                                                                    irrigationVolumeLitres = (irri.recommendedDepthMm * finalHa * 10000.0).toLong(),
-                                                                    irrigationVolumeM3 = (irri.recommendedDepthMm * finalHa * 10.0),
+                                                                    irrigationVolumeLitres = irri.totalWaterVolumeLitres,
+                                                                    irrigationVolumeM3 = irri.totalWaterVolumeM3,
                                                                     seedVariety = sow.recommendedVariety,
                                                                     seedRateKgHa = sow.seedRatePerHaKg,
                                                                     totalSeedKg = kotlin.math.round(sow.seedRatePerHaKg * finalHa * 10.0) / 10.0,
-                                                                    approxBags = "${kotlin.math.ceil((sow.seedRatePerHaKg * finalHa) / 25.0).toInt()} bags (25kg)",
+                                                                    approxBags = sow.approxBagsNeeded,
                                                                     spraySafe = false,
                                                                     sprayExplanation = "Open Weather for live spray window",
                                                                     source = "Verified Farmland Boundary"
@@ -747,7 +825,7 @@ fun FullGisMapTab(
                                                     }
                                                 }
                                             },
-                                            enabled = drawnGeoPoints.size >= 3 && !isSubmitting,
+                                            enabled = drawnGeoPoints.size >= 3 && !hasDrawSelfIntersection && liveArea.areaSqMeters >= 10.0 && !isSubmitting,
                                             modifier = Modifier.weight(1.8f).height(38.dp),
                                             shape = RoundedCornerShape(8.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = PineDark)
@@ -819,11 +897,22 @@ fun FullGisMapTab(
                             selectedZone = selectedZone,
                             onZoneSelected = { zone ->
                                 selectedZone = zone
+                                zone.id.toIntOrNull()?.let { com.geopulse.app.network.UserSession.setSelectedFieldId(context, it) }
                             },
                             isDrawingMode = isDrawingMode,
                             drawnPoints = drawnGeoPoints.toList(),
                             onMapTappedInDrawingMode = { latLng ->
-                                drawnGeoPoints.add(latLng)
+                                val now = System.currentTimeMillis()
+                                val last = drawnGeoPoints.lastOrNull()
+                                val isDuplicateTap = last != null && (
+                                    (now - lastDrawTapTimeMs < 200L) ||
+                                        (kotlin.math.abs(last.latitude - latLng.latitude) < 1e-6 &&
+                                            kotlin.math.abs(last.longitude - latLng.longitude) < 1e-6)
+                                    )
+                                if (!isDuplicateTap && GeospatialMath.isValidCoordinate(latLng.latitude, latLng.longitude)) {
+                                    lastDrawTapTimeMs = now
+                                    drawnGeoPoints.add(latLng)
+                                }
                             },
                             activeBasemap = activeBasemap,
                             onBasemapChange = { newType ->
@@ -881,7 +970,7 @@ fun FullGisMapTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(currentZone.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
                                         Text("${currentZone.acreage} · ${currentZone.crop}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -894,7 +983,9 @@ fun FullGisMapTab(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             color = MaterialTheme.colorScheme.primary,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -926,6 +1017,11 @@ fun FullGisMapTab(
                                 }
 
                                 // 1. Scientific Crop Water Balance
+                                val zoneIrrPositive = currentZone.irrigationVerdict.contains("NO", ignoreCase = true) ||
+                                    currentZone.irrigationVerdict.contains("WAIT", ignoreCase = true) ||
+                                    currentZone.irrigationVerdict.contains("ADEQUATE", ignoreCase = true) ||
+                                    currentZone.irrigationVerdict.contains("VIEW", ignoreCase = true) ||
+                                    currentZone.irrigationVolumeLitres == 0L
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -938,26 +1034,26 @@ fun FullGisMapTab(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("💧 Crop Water Balance", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
+                                            Text("💧 Crop Water Balance", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent, modifier = Modifier.weight(1f).padding(end = 8.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
-                                                color = if (currentZone.irrigationVerdict == "NO IRRIGATION NEEDED") EmeraldPrimary.copy(alpha = 0.3f) else RedAccent.copy(alpha = 0.3f)
+                                                color = if (zoneIrrPositive) EmeraldPrimary.copy(alpha = 0.3f) else RedAccent.copy(alpha = 0.3f)
                                             ) {
                                                 Text(
                                                     text = currentZone.irrigationVerdict,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.sp,
-                                                    color = if (currentZone.irrigationVerdict == "NO IRRIGATION NEEDED") LimeAccent else RedAccent
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    color = if (zoneIrrPositive) LimeAccent else RedAccent
                                                 )
                                             }
                                         }
 
                                         Text(
-                                            text = if (currentZone.irrigationVerdict == "NO IRRIGATION NEEDED")
-                                                "Soil moisture (${currentZone.moisture}) is within optimal root-zone threshold. Crop has sufficient water storage."
-                                            else
-                                                "Root-zone water depletion exceeded threshold (48%). Apply irrigation immediately before afternoon peak heat.",
+                                            text = currentZone.irrigationExplanation.takeIf { it.isNotBlank() }
+                                                ?: "Open Watering Advice to inspect live crop water balance for ${currentZone.name}.",
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             lineHeight = 16.sp
@@ -974,7 +1070,8 @@ fun FullGisMapTab(
                                             Column(modifier = Modifier.weight(1.5f)) {
                                                 Text("Total Water Volume", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    "${String.format(java.util.Locale.US, "%,d", currentZone.irrigationVolumeLitres)} Litres",
+                                                    if (currentZone.hectares > 0.0) "${String.format(java.util.Locale.US, "%,d", currentZone.irrigationVolumeLitres)} Litres"
+                                                    else "Area required",
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = LimeAccent
@@ -983,7 +1080,7 @@ fun FullGisMapTab(
                                         }
 
                                         Text(
-                                            text = "Physical Formula: 1 mm water over 1 ha = 10,000 Litres (10 m³). Over ${currentZone.hectares} ha.",
+                                            text = "Physical Formula: 1 mm water over 1 ha = 10,000 Litres (10 m³). Parcel size: ${GeospatialMath.formatHectares(currentZone.hectares)}.",
                                             fontSize = 10.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                         )
@@ -999,8 +1096,9 @@ fun FullGisMapTab(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("🌱 Verified ICAR Sowing & Seed Calculator", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = LimeAccent)
+                                        val sowWindowNote = currentZone.sowingWindow.takeIf { it.isNotBlank() } ?: "Check seasonal crop calendar"
                                         Text(
-                                            text = "Recommended Variety: ${currentZone.seedVariety} · Sowing Window: June 15 - July 15",
+                                            text = "Recommended Variety: ${currentZone.seedVariety} · Sowing Window: $sowWindowNote",
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -1011,12 +1109,17 @@ fun FullGisMapTab(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text("Recommended Seed Rate", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text("${currentZone.seedRateKgHa} kg/ha", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                Text(
+                                                    if (currentZone.seedRateKgHa > 0.0) "${currentZone.seedRateKgHa} kg/ha" else "Check Guide",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
                                             }
                                             Column(modifier = Modifier.weight(1.5f)) {
                                                 Text("Total Seed Required", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    "${currentZone.totalSeedKg} kg (${currentZone.approxBags})",
+                                                    if (currentZone.totalSeedKg > 0.0) "${currentZone.totalSeedKg} kg (${currentZone.approxBags})" else currentZone.approxBags,
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = LimeAccent
@@ -1024,8 +1127,13 @@ fun FullGisMapTab(
                                             }
                                         }
 
+                                        val geomText = if (currentZone.plantingGeometry.isNotBlank() && currentZone.sowingDepth.isNotBlank()) {
+                                            "Planting Geometry: ${currentZone.plantingGeometry} · Sowing Depth: ${currentZone.sowingDepth}"
+                                        } else {
+                                            "Seed quantity scales with verified parcel area (${GeospatialMath.formatHectares(currentZone.hectares)})."
+                                        }
                                         Text(
-                                            text = "Planting Geometry: 60 cm (row) x 20 cm (plant) · Sowing Depth: 3 - 5 cm",
+                                            text = geomText,
                                             fontSize = 10.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                         )
@@ -1224,23 +1332,34 @@ fun FieldFeatureRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        maxLines = 2
+                    )
                     if (badge != null) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = iconTint.copy(alpha = 0.15f)
+                            color = iconTint.copy(alpha = 0.15f),
+                            modifier = Modifier.widthIn(max = 135.dp)
                         ) {
                             Text(
                                 text = badge,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = iconTint,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
-                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
 
             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -1274,7 +1393,9 @@ fun FullAdvisoryTab(
 
     var activeField by remember { mutableStateOf<com.geopulse.app.network.FieldDto?>(null) }
     var sprayWindow by remember { mutableStateOf<com.geopulse.app.network.SprayWindowDto?>(null) }
+    var weatherDto by remember { mutableStateOf<com.geopulse.app.network.WeatherDto?>(null) }
     var irrigationDto by remember { mutableStateOf<com.geopulse.app.network.IrrigationDto?>(null) }
+    var sowingDto by remember { mutableStateOf<com.geopulse.app.network.SowingDto?>(null) }
 
     LaunchedEffect(Unit) {
         try {
@@ -1283,16 +1404,21 @@ fun FullAdvisoryTab(
             activeField = resolved
             if (resolved != null) {
                 sprayWindow = repo.getSprayWindow(fieldId = resolved.id)
+                weatherDto = repo.getCurrentWeather(fieldId = resolved.id)
                 irrigationDto = repo.getIrrigationRecommendation(fieldId = resolved.id)
+                sowingDto = repo.getSowingRecommendation(fieldId = resolved.id)
             } else {
                 sprayWindow = repo.getSprayWindow()
+                weatherDto = repo.getCurrentWeather()
             }
         } catch (_: Exception) {}
     }
 
     val fieldTitle = activeField?.let { "${it.name} · ${it.cropType}" }
         ?: (if (isTa) "வயல் விவரம் ஏற்றப்படுகிறது..." else "Selected Farm Parcel")
-    val fieldBadge = activeField?.status ?: (if (isTa) "செயலில்" else "Active")
+    val fieldBadge = activeField?.let {
+        if (it.status.equals("Healthy", ignoreCase = true)) (if (isTa) "உறுதிப்படுத்திய வயல்" else "Verified Parcel") else it.status
+    } ?: (if (isTa) "செயலில்" else "Active")
     val spraySafe = sprayWindow?.isSafeNow ?: false
     val windText = sprayWindow?.let { "${it.currentWindKmh.toInt()} km/h" } ?: "--"
 
@@ -1528,7 +1654,8 @@ fun FullAdvisoryTab(
                                         text = task.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = if (isDone) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface
+                                        color = if (isDone) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
@@ -1539,7 +1666,9 @@ fun FullAdvisoryTab(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isDone) EmeraldPrimary else task.iconColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -1560,7 +1689,7 @@ fun FullAdvisoryTab(
                 // 2. Upcoming Agricultural Activities
                 item {
                     Text(
-                        text = "Upcoming Agricultural Activities (${upcomingActivities.size})",
+                        text = if (isTa) "வரவிருக்கும் வேளாண் பணிகள் (${upcomingActivities.size})" else "Upcoming Agricultural Activities (${upcomingActivities.size})",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1602,7 +1731,8 @@ fun FullAdvisoryTab(
                                         text = activity.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
@@ -1613,7 +1743,9 @@ fun FullAdvisoryTab(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = activity.iconColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -1631,8 +1763,22 @@ fun FullAdvisoryTab(
                     }
                 }
 
-                // 3. Irrigation Schedule Card
+                // 3. Irrigation Schedule Card (live backend balance; never hardcoded dummy figures)
                 item {
+                    val irriUi = remember(irrigationDto, activeField?.areaAcres, isTa) {
+                        val ha = irrigationDto?.fieldAreaHa?.takeIf { it > 0.0 }
+                            ?: ((activeField?.areaAcres ?: 0.0) / 2.47105)
+                        com.geopulse.app.util.SecondaryScreenHelper.evaluateIrrigationUi(
+                            recommendation = irrigationDto?.irrigationRecommendation,
+                            recommendationTa = irrigationDto?.irrigationRecommendationTa,
+                            recommendedDepthMm = irrigationDto?.recommendedDepthMm,
+                            totalWaterVolumeLitres = irrigationDto?.totalWaterVolumeLitres,
+                            fieldAreaHa = ha,
+                            dailyCropWaterDemandMm = irrigationDto?.dailyCropWaterDemandMm,
+                            currentMoisturePct = irrigationDto?.currentMoisturePct,
+                            isTamil = isTa
+                        )
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -1645,28 +1791,57 @@ fun FullAdvisoryTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                ) {
                                     Icon(Icons.Default.Water, contentDescription = null, tint = StatusBlue, modifier = Modifier.size(20.dp))
-                                    Text("Irrigation Schedule", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        text = if (isTa) "பாசன அட்டவணை" else "Irrigation Schedule",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 Surface(shape = RoundedCornerShape(6.dp), color = StatusBlue.copy(alpha = 0.15f)) {
-                                    Text("FAO-56 Cycle", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = StatusBlue, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(
+                                        text = irriUi.badgeLabel,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusBlue,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
-                            Text("Next Window: Tomorrow 6:00 AM - 8:30 AM · Required Depth: 15.0 mm (150,000 Litres)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val scheduleLine = when {
+                                irrigationDto == null -> if (isTa) "உங்கள் வயலின் நேரடி பாசனத் தேவையைப் பார்க்க கீழே திறக்கவும்." else "Open Watering Advice to compute live crop water balance for your field."
+                                !irriUi.waterNeeded -> {
+                                    val timing = if (isTa) (irrigationDto!!.recommendedTimingTa ?: irrigationDto!!.recommendedTiming) else irrigationDto!!.recommendedTiming
+                                    if (isTa) "$timing · தற்போது பாசனம் தேவையில்லை (0 மிமீ)." else "$timing · No irrigation required today (0 mm)."
+                                }
+                                else -> {
+                                    val volStr = irriUi.displayVolumeLitres?.let { "${String.format(java.util.Locale.US, "%,d", it)} L" } ?: ""
+                                    val timing = if (isTa) (irrigationDto!!.recommendedTimingTa ?: irrigationDto!!.recommendedTiming) else irrigationDto!!.recommendedTiming
+                                    if (isTa) "நேரம்: $timing · தேவை: ${irriUi.displayDepthMm} மிமீ ($volStr)" else "Window: $timing · Required: ${irriUi.displayDepthMm} mm ($volStr)"
+                                }
+                            }
+                            Text(scheduleLine, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Button(
                                 onClick = { onTaskClick(Screen13Activity::class.java) },
                                 modifier = Modifier.fillMaxWidth().height(42.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = StatusBlue)
                             ) {
-                                Text("View Irrigation Timing Guide >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(if (isTa) "பாசன வழிகாட்டியைத் திற >" else "View Irrigation Timing Guide >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                             }
                         }
                     }
                 }
 
-                // 4. Sowing Schedule Card
+                // 4. Sowing Schedule Card (real crop & sowing recommendation)
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1680,28 +1855,52 @@ fun FullAdvisoryTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                ) {
                                     Icon(Icons.Default.Spa, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
-                                    Text("Sowing Schedule", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        text = if (isTa) "விதைப்பு & பயிர் வளர்ச்சி" else "Sowing & Crop Stage",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 Surface(shape = RoundedCornerShape(6.dp), color = EmeraldPrimary.copy(alpha = 0.15f)) {
-                                    Text("Kharif Season", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(
+                                        text = sowingDto?.season?.takeIf { it.isNotBlank() } ?: (activeField?.cropType ?: "Crop Guide"),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
-                            Text("Target Window: June 15 - July 15 · Variety: DKC 9108 (Bio-Seed) · Seed Rate: 20 kg/ha", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val sowLine = if (sowingDto != null && sowingDto!!.recommendedVariety.isNotBlank()) {
+                                if (isTa) "பரிந்துரை: ${sowingDto!!.recommendedVariety} · விதை அளவு: ${sowingDto!!.seedRatePerHaKg} கிலோ/ஹெ."
+                                else "Window: ${sowingDto!!.recommendedSowingWindow} · Variety: ${sowingDto!!.recommendedVariety} (${sowingDto!!.seedRatePerHaKg} kg/ha)"
+                            } else {
+                                if (isTa) "பயிர் வளர்ச்சி அட்டவணை மற்றும் விதை அளவைப் பார்க்க திறக்கவும்."
+                                else "Open Crop Growth Calendar to inspect field-specific crop stage and seed guidelines."
+                            }
+                            Text(sowLine, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Button(
                                 onClick = { onTaskClick(Screen18Activity::class.java) },
                                 modifier = Modifier.fillMaxWidth().height(42.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                             ) {
-                                Text("View Crop Growth Calendar >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(if (isTa) "பயிர் வளர்ச்சி அட்டவணையைப் பார்க்க >" else "View Crop Growth Calendar >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                             }
                         }
                     }
                 }
 
-                // 5. Important Advisory Actions Notice
+                // 5. Important Weather Advisory Card (grounded in live Open-Meteo / Spray Window telemetry)
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1712,10 +1911,24 @@ fun FullAdvisoryTab(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(20.dp))
-                                Text("Important Weather Advisory Action", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GoldAccent)
+                                Text(
+                                    text = if (isTa) "வானிலை & தெளிப்பு எச்சரிக்கை" else "Weather & Spraying Advisory",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = GoldAccent
+                                )
                             }
+                            val wxSummary = weatherDto?.let { wx ->
+                                val cond = if (isTa) (wx.conditionTextTa ?: wx.conditionText ?: "") else (wx.conditionText ?: "")
+                                val advice = if (isTa) (wx.sprayAdviceTa ?: wx.sprayAdvice) else wx.sprayAdvice
+                                if (isTa) "தற்போதைய வானிலை: ${wx.temperatureC.toInt()}°C $cond · காற்று ${wx.windSpeedKmh.toInt()} கி.மீ/மணி. $advice"
+                                else "Live forecast: ${wx.temperatureC.toInt()}°C ${if (cond.isNotBlank()) "($cond) " else ""}· Wind ${wx.windSpeedKmh.toInt()} km/h. $advice"
+                            } ?: sprayWindow?.let {
+                                if (isTa) (it.verdictTa ?: it.verdict) else it.verdict
+                            } ?: if (isTa) "துல்லியமான மழை மற்றும் காற்றின் வேக முன்னறிவிப்பைப் பார்க்க வானிலை திரையைத் திறக்கவும்."
+                                else "Open Weather & Spraying Forecast to check hourly rain probability and wind safety."
                             Text(
-                                "Rain arriving Friday (12 mm expected). Postpone heavy irrigation to prevent nutrient runoff and save electricity/fuel pumping costs.",
+                                text = wxSummary,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 lineHeight = 16.sp
@@ -1726,7 +1939,7 @@ fun FullAdvisoryTab(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, GoldAccent)
                             ) {
-                                Text("View Weather & Spraying Forecast >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GoldAccent)
+                                Text(if (isTa) "வானிலை & தெளிப்பு முன்னறிவிப்பு >" else "View Weather & Spraying Forecast >", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GoldAccent)
                             }
                         }
                     }

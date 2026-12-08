@@ -15,6 +15,7 @@ class UserModel(Base):
     total_area_ha = Column(Float, default=0.0)
     preferred_language = Column(String, default="en")
     theme_preference = Column(String, default="SYSTEM")
+    token_version = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
@@ -25,6 +26,22 @@ class UserModel(Base):
     notification_preferences = relationship("NotificationPreferenceModel", back_populates="user", uselist=False, cascade="all, delete-orphan")
     notifications = relationship("NotificationEventModel", back_populates="user", cascade="all, delete-orphan")
     observations = relationship("FarmerObservationModel", back_populates="user", cascade="all, delete-orphan")
+    password_reset_tokens = relationship("PasswordResetTokenModel", back_populates="user", cascade="all, delete-orphan")
+
+
+class PasswordResetTokenModel(Base):
+    """Single-use, time-limited, SHA-256 hashed password reset tokens."""
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True, index=True)
+    invalidated_at = Column(DateTime, nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("UserModel", back_populates="password_reset_tokens")
 
 
 class FieldModel(Base):
@@ -252,7 +269,7 @@ class NotificationEventModel(Base):
     reason = Column(Text, nullable=True)
     source = Column(String(128), default="GeoPulse Agronomic Intelligence")
     source_data_timestamp = Column(String(64), nullable=True)
-    confidence = Column(String(32), default="High (90%)")
+    confidence = Column(String(80), default="High (90%)")
 
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     expires_at = Column(DateTime, nullable=True, index=True)

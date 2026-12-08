@@ -1,0 +1,113 @@
+{
+  "audit_title": "Task 6 \u2014 Sentinel-2 Multi-Parcel Spatial Generalization & STAC Diversity Audit",
+  "existing_dataset": {
+    "total_scenes": 136,
+    "unique_parcels": 12,
+    "date_min": "2022-03-01",
+    "date_max": "2026-03-20",
+    "sequential_pairs": 99,
+    "cloud_pct_median": 0.0
+  },
+  "leave_one_parcel_out_cv": {
+    "n_pairs_evaluated": 99,
+    "persistence_mae": 0.0723,
+    "lopo_rf_mae": 0.0923,
+    "persistence_rmse": 0.1135,
+    "lopo_rf_rmse": 0.1215,
+    "per_parcel": [
+      {
+        "parcel_id": "mh_nagpur_cotton_1",
+        "n_pairs": 4,
+        "persistence_mae": 0.0569,
+        "lopo_rf_mae": 0.0692
+      },
+      {
+        "parcel_id": "pb_ludhiana_wheat_1",
+        "n_pairs": 10,
+        "persistence_mae": 0.2028,
+        "lopo_rf_mae": 0.1732
+      },
+      {
+        "parcel_id": "tn_coimbatore_rural_1",
+        "n_pairs": 12,
+        "persistence_mae": 0.0724,
+        "lopo_rf_mae": 0.0824
+      },
+      {
+        "parcel_id": "tn_erode_irrigated_1",
+        "n_pairs": 12,
+        "persistence_mae": 0.0822,
+        "lopo_rf_mae": 0.0845
+      },
+      {
+        "parcel_id": "tn_madurai_peri_1",
+        "n_pairs": 11,
+        "persistence_mae": 0.0662,
+        "lopo_rf_mae": 0.0753
+      },
+      {
+        "parcel_id": "tn_salem_cotton_1",
+        "n_pairs": 9,
+        "persistence_mae": 0.0412,
+        "lopo_rf_mae": 0.147
+      },
+      {
+        "parcel_id": "tn_thanjavur_paddy_1",
+        "n_pairs": 7,
+        "persistence_mae": 0.0266,
+        "lopo_rf_mae": 0.0287
+      },
+      {
+        "parcel_id": "tn_tirunelveli_paddy_1",
+        "n_pairs": 8,
+        "persistence_mae": 0.1265,
+        "lopo_rf_mae": 0.1212
+      },
+      {
+        "parcel_id": "tn_tiruppur_cotton_1",
+        "n_pairs": 12,
+        "persistence_mae": 0.0161,
+        "lopo_rf_mae": 0.0806
+      },
+      {
+        "parcel_id": "tn_trichy_delta_1",
+        "n_pairs": 9,
+        "persistence_mae": 0.0519,
+        "lopo_rf_mae": 0.0701
+      },
+      {
+        "parcel_id": "tn_vellore_gnut_1",
+        "n_pairs": 5,
+        "persistence_mae": 0.0186,
+        "lopo_rf_mae": 0.0411
+      }
+    ]
+  },
+  "multi_region_stac_catalog_probe": [
+    {
+      "parcel_id": "pb_ludhiana_wheat_extra",
+      "crop": "Wheat",
+      "stac_status": 200,
+      "candidate_clear_scenes_2025_2026": 10
+    },
+    {
+      "parcel_id": "mh_nagpur_cotton_extra",
+      "crop": "Cotton",
+      "stac_status": 200,
+      "candidate_clear_scenes_2025_2026": 10
+    },
+    {
+      "parcel_id": "mp_sehore_soybean_extra",
+      "crop": "Soybean",
+      "stac_status": 200,
+      "candidate_clear_scenes_2025_2026": 10
+    },
+    {
+      "parcel_id": "tn_madurai_groundnut_extra",
+      "crop": "Groundnut",
+      "stac_status": 200,
+      "candidate_clear_scenes_2025_2026": 10
+    }
+  ],
+  "readiness_decision": "Kept as RESEARCH_PROTOTYPE: Leave-One-Parcel-Out CV confirms persistence remains competitive without multi-season crop phenology labels. Latest real clear observation with actual acquisition date + GDD/weather canopy screening safely serves farmers when skies are cloudy."
+}

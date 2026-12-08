@@ -1,0 +1,242 @@
+{
+  "engine": "sowing_suitability",
+  "algorithm": "random_forest",
+  "promotion_status": "APPROVED_PRODUCTION",
+  "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+  "dataset_license": "Open-Meteo / Copernicus C3S ERA5 (CC BY 4.0)",
+  "split_strategy": "Strict chronological holdout (<=2024 train, 2025 val, 2026+ test)",
+  "sample_counts": {
+    "train": 21766,
+    "val": 4380,
+    "test": 4020
+  },
+  "target_variable": "14-day germination moisture adequacy (rain >= 20 mm or SM >= 0.24)",
+  "features": [
+    "latitude",
+    "longitude",
+    "doy_sin",
+    "doy_cos",
+    "temperature_2m_max",
+    "temperature_2m_min",
+    "temperature_2m_mean",
+    "temp_range_c",
+    "relative_humidity_2m_mean",
+    "precipitation_sum",
+    "et0_fao_evapotranspiration",
+    "wind_speed_10m_max",
+    "wind_gusts_10m_max",
+    "shortwave_radiation_sum",
+    "vapour_pressure_deficit_max",
+    "soil_moisture_0_to_7cm_mean",
+    "soil_moisture_7_to_28cm_mean",
+    "sm_root_lag1",
+    "sm_root_lag3",
+    "sm_root_lag7",
+    "sm_surf_lag1",
+    "rain_3d",
+    "rain_7d",
+    "rain_14d",
+    "et0_3d",
+    "et0_7d",
+    "water_balance_7d",
+    "temp_mean_7d",
+    "tmax_3d",
+    "vpd_3d",
+    "rh_3d",
+    "wind_3d",
+    "hub_id"
+  ],
+  "baseline_climatology": {
+    "n_samples": 4020,
+    "positive_rate": 0.5241,
+    "accuracy": 0.5241,
+    "precision": 0.5241,
+    "recall": 1.0,
+    "f1": 0.6878,
+    "brier_score": 0.2701,
+    "confusion_matrix": [
+      [
+        0,
+        1913
+      ],
+      [
+        0,
+        2107
+      ]
+    ],
+    "roc_auc": 0.5,
+    "pr_auc": 0.5241
+  },
+  "candidate_validation_metrics": {
+    "logistic_regression": {
+      "n_samples": 4380,
+      "positive_rate": 0.5881,
+      "accuracy": 0.6514,
+      "precision": 0.6948,
+      "recall": 0.7263,
+      "f1": 0.7102,
+      "brier_score": 0.2292,
+      "confusion_matrix": [
+        [
+          982,
+          822
+        ],
+        [
+          705,
+          1871
+        ]
+      ],
+      "roc_auc": 0.7051,
+      "pr_auc": 0.7798
+    },
+    "random_forest": {
+      "n_samples": 4380,
+      "positive_rate": 0.5881,
+      "accuracy": 0.7057,
+      "precision": 0.7202,
+      "recall": 0.8172,
+      "f1": 0.7656,
+      "brier_score": 0.1961,
+      "confusion_matrix": [
+        [
+          986,
+          818
+        ],
+        [
+          471,
+          2105
+        ]
+      ],
+      "roc_auc": 0.7669,
+      "pr_auc": 0.8092
+    },
+    "lightgbm": {
+      "n_samples": 4380,
+      "positive_rate": 0.5881,
+      "accuracy": 0.6938,
+      "precision": 0.7208,
+      "recall": 0.7826,
+      "f1": 0.7504,
+      "brier_score": 0.221,
+      "confusion_matrix": [
+        [
+          1023,
+          781
+        ],
+        [
+          560,
+          2016
+        ]
+      ],
+      "roc_auc": 0.7568,
+      "pr_auc": 0.8008
+    },
+    "xgboost": {
+      "n_samples": 4380,
+      "positive_rate": 0.5881,
+      "accuracy": 0.6947,
+      "precision": 0.7194,
+      "recall": 0.7884,
+      "f1": 0.7524,
+      "brier_score": 0.2125,
+      "confusion_matrix": [
+        [
+          1012,
+          792
+        ],
+        [
+          545,
+          2031
+        ]
+      ],
+      "roc_auc": 0.7606,
+      "pr_auc": 0.8036
+    }
+  },
+  "calibration_validation_check": {
+    "raw_val_brier": 0.1961,
+    "cal_val_brier": 0.2068,
+    "selected_calibrated": false
+  },
+  "test_metrics_at_0_5": {
+    "n_samples": 4020,
+    "positive_rate": 0.5241,
+    "accuracy": 0.7308,
+    "precision": 0.6821,
+    "recall": 0.9112,
+    "f1": 0.7802,
+    "brier_score": 0.1855,
+    "confusion_matrix": [
+      [
+        1018,
+        895
+      ],
+      [
+        187,
+        1920
+      ]
+    ],
+    "roc_auc": 0.8219,
+    "pr_auc": 0.812
+  },
+  "test_metrics": {
+    "n_samples": 4020,
+    "positive_rate": 0.5241,
+    "accuracy": 0.6363,
+    "precision": 0.5961,
+    "recall": 0.9492,
+    "f1": 0.7323,
+    "brier_score": 0.1855,
+    "confusion_matrix": [
+      [
+        558,
+        1355
+      ],
+      [
+        107,
+        2000
+      ]
+    ],
+    "roc_auc": 0.8219,
+    "pr_auc": 0.812,
+    "optimal_val_threshold": 0.25
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "num__doy_sin",
+      "importance_share": 0.106
+    },
+    {
+      "feature": "num__soil_moisture_0_to_7cm_mean",
+      "importance_share": 0.0858
+    },
+    {
+      "feature": "num__doy_cos",
+      "importance_share": 0.0836
+    },
+    {
+      "feature": "num__sm_surf_lag1",
+      "importance_share": 0.0792
+    },
+    {
+      "feature": "num__rain_14d",
+      "importance_share": 0.0607
+    },
+    {
+      "feature": "num__rain_7d",
+      "importance_share": 0.0465
+    }
+  ],
+  "geographic_applicability": "India 12 agro-climatic hubs (Tamil Nadu, AP, Punjab, Maharashtra)",
+  "crop_applicability": "All regional field crops",
+  "intended_use": "Probabilistic synoptic outlook complementing live NWP forecasts and safety rules",
+  "prohibited_use": "Never override authoritative live NWP alerts or chemical spray wind/rain safety limits",
+  "known_limitations": [
+    "Synoptic persistence/lag predictors cannot foresee sudden convective storms or wind shifts as accurately as hourly NWP models.",
+    "Rare-event models downgraded to RESEARCH_PROTOTYPE_LOW_PRECISION when held-out F1 < 0.50 or PR-AUC < 0.40."
+  ],
+  "model_name": "sowing_establishment_classifier",
+  "version": "2.0.0",
+  "artifact_path": "ml/models/sowing_establishment_classifier__2.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:32:29.920076+00:00"
+}

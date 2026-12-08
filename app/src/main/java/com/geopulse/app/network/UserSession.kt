@@ -19,6 +19,15 @@ object UserSession {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun saveSession(context: Context, token: String, user: UserDto) {
+        val previousUserId = getUserId(context)
+        val switchedAccount = previousUserId > 0 && previousUserId != user.id
+        if (switchedAccount) {
+            com.geopulse.app.notifications.NotificationRepository.clearLocalData(context)
+            try {
+                androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
+            } catch (_: Exception) {
+            }
+        }
         ApiClient.authToken = token
         getPrefs(context).edit()
             .putString(KEY_TOKEN, token)
@@ -28,7 +37,10 @@ object UserSession {
             .putString(KEY_FARM_NAME, user.farmName ?: "My Farm")
             .putFloat(KEY_TOTAL_AREA_HA, (user.totalAreaHa ?: 10.0).toFloat())
             .putString(KEY_LANGUAGE, user.preferredLanguage ?: "en")
+            .remove(KEY_SELECTED_FIELD_ID)
+            .remove(KEY_OWNED_FIELD_IDS)
             .apply()
+        com.geopulse.app.notifications.NotificationRepository.bindToUser(context, user.id)
     }
 
     fun initSession(context: Context) {
@@ -150,5 +162,10 @@ object UserSession {
     fun clearSession(context: Context) {
         ApiClient.authToken = null
         getPrefs(context).edit().clear().apply()
+        com.geopulse.app.notifications.NotificationRepository.clearLocalData(context)
+        try {
+            androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
+        } catch (_: Exception) {
+        }
     }
 }

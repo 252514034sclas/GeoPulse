@@ -1,0 +1,48 @@
+{
+  "engine": "crop_health_anomaly",
+  "algorithm": "IsolationForest",
+  "promotion_status": "RESEARCH_PROTOTYPE_UNSUPERVISED",
+  "training_dataset": "Copernicus Sentinel-2 L2A Cloud-Masked COG Pixels (12 Indian Parcels) + Open-Meteo ERA5",
+  "dataset_license": "Copernicus Open Access / Planetary Computer + CC BY 4.0 ERA5",
+  "split_strategy": "Strict chronological holdout (<=2023 train, 2024-2026 test)",
+  "sample_counts": {
+    "train": 97,
+    "test": 39,
+    "parcels": 12
+  },
+  "target_variable": "Unsupervised crop-weather anomaly score (-1 outlier vs +1 normal)",
+  "features": [
+    "mean_ndvi",
+    "mean_ndmi",
+    "std_ndvi",
+    "era5_rain_14d",
+    "era5_et0_14d",
+    "era5_temp_mean_14d",
+    "era5_sm_root_mean_14d"
+  ],
+  "test_diagnostics": {
+    "test_flagged_anomaly_rate": 0.0513,
+    "test_score_mean": 0.0717,
+    "test_score_min": -0.0835,
+    "physical_stress_alignment_audit": {
+      "flagged_count": 2,
+      "normal_count": 37,
+      "flagged_mean_ndvi": 0.7763,
+      "normal_mean_ndvi": 0.3418,
+      "flagged_mean_sm_root": 0.3364,
+      "normal_mean_sm_root": 0.1682,
+      "ndvi_zscore_baseline_agreement": 0.9744
+    }
+  },
+  "geographic_applicability": "12 Indian agricultural parcels (TN, AP, PB, MH)",
+  "crop_applicability": "Optical field parcels with clear Sentinel-2 L2A reflectance (B04, B08, B11, SCL)",
+  "intended_use": "Exploratory NDVI/NDMI/weather anomaly flag alongside deterministic VCI/NDVI health tiers",
+  "prohibited_use": "Downgraded from production auto-alerting; never treat unsupervised anomaly flags as validated stress/disease ground truth",
+  "known_limitations": [
+    "136 scenes across 12 parcels lack verified plot-level chlorophyll SPAD or stress labels for supervised precision/recall validation."
+  ],
+  "model_name": "sentinel2_vegetation_anomaly_detector",
+  "version": "2.0.0",
+  "artifact_path": "ml/models/sentinel2_vegetation_anomaly_detector__2.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:32:24.212815+00:00"
+}

@@ -1,0 +1,196 @@
+{
+  "engine": "market_intelligence_direction",
+  "algorithm": "xgboost",
+  "promotion_status": "HISTORICAL_BASELINE_2017_ONLY",
+  "training_dataset": "AGMARKNET Wholesale Daily Arrivals & Prices (2012-2017, Directorate of Marketing & Inspection via iancovert/Agmarknet)",
+  "dataset_license": "Public Government Agricultural Market Data (Open Research Archive)",
+  "split_strategy": "Chronological strict holdout (2012-2015 train, 2016 val, 2017 test)",
+  "sample_counts": {
+    "train": 133274,
+    "val": 32529,
+    "test": 15864
+  },
+  "target_variable": "target_direction_7d (DOWN <= -2%, STABLE, UP >= +2%)",
+  "features": [
+    "month",
+    "doy_sin",
+    "doy_cos",
+    "modal_price_t0",
+    "price_spread_t0",
+    "arrivals_t0",
+    "ret_1obs",
+    "ret_3obs",
+    "ret_7obs",
+    "roll_mean_14obs",
+    "roll_std_14obs",
+    "roll_arrivals_mean",
+    "commodity",
+    "state"
+  ],
+  "baseline_majority": {
+    "n_samples": 15864,
+    "accuracy": 0.587,
+    "macro_f1": 0.2466,
+    "weighted_f1": 0.4342,
+    "confusion_matrix": [
+      [
+        0,
+        3659,
+        0
+      ],
+      [
+        0,
+        9312,
+        0
+      ],
+      [
+        0,
+        2893,
+        0
+      ]
+    ]
+  },
+  "candidate_validation_metrics": {
+    "logistic_regression": {
+      "n_samples": 32529,
+      "accuracy": 0.5739,
+      "macro_f1": 0.523,
+      "weighted_f1": 0.5914,
+      "confusion_matrix": [
+        [
+          3937,
+          1273,
+          1396
+        ],
+        [
+          4739,
+          11903,
+          2790
+        ],
+        [
+          2045,
+          1617,
+          2829
+        ]
+      ],
+      "log_loss": 0.9662
+    },
+    "lightgbm": {
+      "n_samples": 32529,
+      "accuracy": 0.5902,
+      "macro_f1": 0.5468,
+      "weighted_f1": 0.6096,
+      "confusion_matrix": [
+        [
+          4095,
+          927,
+          1584
+        ],
+        [
+          4725,
+          11808,
+          2899
+        ],
+        [
+          1880,
+          1316,
+          3295
+        ]
+      ],
+      "log_loss": 0.8912
+    },
+    "xgboost": {
+      "n_samples": 32529,
+      "accuracy": 0.6593,
+      "macro_f1": 0.5476,
+      "weighted_f1": 0.6412,
+      "confusion_matrix": [
+        [
+          2509,
+          3015,
+          1082
+        ],
+        [
+          1675,
+          16534,
+          1223
+        ],
+        [
+          890,
+          3198,
+          2403
+        ]
+      ],
+      "log_loss": 0.7753
+    }
+  },
+  "test_metrics": {
+    "n_samples": 15864,
+    "accuracy": 0.6261,
+    "macro_f1": 0.5112,
+    "weighted_f1": 0.6057,
+    "confusion_matrix": [
+      [
+        944,
+        1885,
+        830
+      ],
+      [
+        379,
+        7687,
+        1246
+      ],
+      [
+        339,
+        1252,
+        1302
+      ]
+    ],
+    "log_loss": 0.816
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "num__roll_std_14obs",
+      "importance_share": 0.1679
+    },
+    {
+      "feature": "num__ret_1obs",
+      "importance_share": 0.1148
+    },
+    {
+      "feature": "cat__state_Tamil Nadu",
+      "importance_share": 0.0787
+    },
+    {
+      "feature": "cat__commodity_Rice",
+      "importance_share": 0.0785
+    },
+    {
+      "feature": "num__ret_3obs",
+      "importance_share": 0.0486
+    },
+    {
+      "feature": "cat__commodity_Soyabean",
+      "importance_share": 0.0422
+    }
+  ],
+  "geographic_applicability": "Historical 2012-2017 Indian APMC markets ONLY (stale for 2026 live operations)",
+  "crop_applicability": [
+    "Black Gram Urd Beans",
+    "Green Gram Moong",
+    "Maize",
+    "Rice",
+    "Soyabean",
+    "Wheat"
+  ],
+  "intended_use": "Directional selling-window guidance alongside price bands",
+  "prohibited_use": "Do not treat as financial advice or certainty",
+  "known_limitations": [
+    "Dataset ends in 2017 (9 years stale relative to 2026) and Rice/Soyabean 2017 MAE trails naive persistence.",
+    "Live api.data.gov.in AGMARKNET API timed out / returned HTTP 403; use WFP 2010-2026 or Zenodo Cotton 2010-2025 models for current trends."
+  ],
+  "model_name": "mandi_direction_7d_classifier",
+  "version": "1.0.0",
+  "artifact_path": "ml/models/mandi_direction_7d_classifier__1.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:33:31.949995+00:00"
+}

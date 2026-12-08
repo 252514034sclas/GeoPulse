@@ -1,0 +1,242 @@
+{
+  "engine": "weather_risk",
+  "algorithm": "random_forest",
+  "promotion_status": "RESEARCH_PROTOTYPE_LOW_PRECISION",
+  "training_dataset": "Open-Meteo ERA5 Historical Weather & Hydrology (2020-2026, 12 Hubs)",
+  "dataset_license": "Open-Meteo / Copernicus C3S ERA5 (CC BY 4.0)",
+  "split_strategy": "Strict chronological holdout (<=2024 train, 2025 val, 2026+ test)",
+  "sample_counts": {
+    "train": 21766,
+    "val": 4380,
+    "test": 4020
+  },
+  "target_variable": "Next-48h heavy rainfall >= 20 mm",
+  "features": [
+    "latitude",
+    "longitude",
+    "doy_sin",
+    "doy_cos",
+    "temperature_2m_max",
+    "temperature_2m_min",
+    "temperature_2m_mean",
+    "temp_range_c",
+    "relative_humidity_2m_mean",
+    "precipitation_sum",
+    "et0_fao_evapotranspiration",
+    "wind_speed_10m_max",
+    "wind_gusts_10m_max",
+    "shortwave_radiation_sum",
+    "vapour_pressure_deficit_max",
+    "soil_moisture_0_to_7cm_mean",
+    "soil_moisture_7_to_28cm_mean",
+    "sm_root_lag1",
+    "sm_root_lag3",
+    "sm_root_lag7",
+    "sm_surf_lag1",
+    "rain_3d",
+    "rain_7d",
+    "rain_14d",
+    "et0_3d",
+    "et0_7d",
+    "water_balance_7d",
+    "temp_mean_7d",
+    "tmax_3d",
+    "vpd_3d",
+    "rh_3d",
+    "wind_3d",
+    "hub_id"
+  ],
+  "baseline_climatology": {
+    "n_samples": 4020,
+    "positive_rate": 0.056,
+    "accuracy": 0.944,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "brier_score": 0.0563,
+    "confusion_matrix": [
+      [
+        3795,
+        0
+      ],
+      [
+        225,
+        0
+      ]
+    ],
+    "roc_auc": 0.5,
+    "pr_auc": 0.056
+  },
+  "candidate_validation_metrics": {
+    "logistic_regression": {
+      "n_samples": 4380,
+      "positive_rate": 0.09,
+      "accuracy": 0.9121,
+      "precision": 0.5692,
+      "recall": 0.0939,
+      "f1": 0.1612,
+      "brier_score": 0.0691,
+      "confusion_matrix": [
+        [
+          3958,
+          28
+        ],
+        [
+          357,
+          37
+        ]
+      ],
+      "roc_auc": 0.8141,
+      "pr_auc": 0.3496
+    },
+    "random_forest": {
+      "n_samples": 4380,
+      "positive_rate": 0.09,
+      "accuracy": 0.913,
+      "precision": 0.5823,
+      "recall": 0.1168,
+      "f1": 0.1945,
+      "brier_score": 0.0681,
+      "confusion_matrix": [
+        [
+          3953,
+          33
+        ],
+        [
+          348,
+          46
+        ]
+      ],
+      "roc_auc": 0.8361,
+      "pr_auc": 0.3652
+    },
+    "lightgbm": {
+      "n_samples": 4380,
+      "positive_rate": 0.09,
+      "accuracy": 0.9123,
+      "precision": 0.551,
+      "recall": 0.1371,
+      "f1": 0.2195,
+      "brier_score": 0.0674,
+      "confusion_matrix": [
+        [
+          3942,
+          44
+        ],
+        [
+          340,
+          54
+        ]
+      ],
+      "roc_auc": 0.835,
+      "pr_auc": 0.3641
+    },
+    "xgboost": {
+      "n_samples": 4380,
+      "positive_rate": 0.09,
+      "accuracy": 0.9114,
+      "precision": 0.5294,
+      "recall": 0.1371,
+      "f1": 0.2177,
+      "brier_score": 0.0678,
+      "confusion_matrix": [
+        [
+          3938,
+          48
+        ],
+        [
+          340,
+          54
+        ]
+      ],
+      "roc_auc": 0.8345,
+      "pr_auc": 0.3628
+    }
+  },
+  "calibration_validation_check": {
+    "raw_val_brier": 0.0681,
+    "cal_val_brier": 0.0684,
+    "selected_calibrated": false
+  },
+  "test_metrics_at_0_5": {
+    "n_samples": 4020,
+    "positive_rate": 0.056,
+    "accuracy": 0.948,
+    "precision": 0.6429,
+    "recall": 0.16,
+    "f1": 0.2562,
+    "brier_score": 0.0489,
+    "confusion_matrix": [
+      [
+        3775,
+        20
+      ],
+      [
+        189,
+        36
+      ]
+    ],
+    "roc_auc": 0.8131,
+    "pr_auc": 0.288
+  },
+  "test_metrics": {
+    "n_samples": 4020,
+    "positive_rate": 0.056,
+    "accuracy": 0.8709,
+    "precision": 0.2237,
+    "recall": 0.5289,
+    "f1": 0.3144,
+    "brier_score": 0.0489,
+    "confusion_matrix": [
+      [
+        3382,
+        413
+      ],
+      [
+        106,
+        119
+      ]
+    ],
+    "roc_auc": 0.8131,
+    "pr_auc": 0.288,
+    "optimal_val_threshold": 0.2
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "num__precipitation_sum",
+      "importance_share": 0.1285
+    },
+    {
+      "feature": "num__rain_3d",
+      "importance_share": 0.0834
+    },
+    {
+      "feature": "num__rain_7d",
+      "importance_share": 0.0672
+    },
+    {
+      "feature": "num__water_balance_7d",
+      "importance_share": 0.054
+    },
+    {
+      "feature": "num__rain_14d",
+      "importance_share": 0.0456
+    },
+    {
+      "feature": "num__soil_moisture_0_to_7cm_mean",
+      "importance_share": 0.0434
+    }
+  ],
+  "geographic_applicability": "India 12 agro-climatic hubs (Tamil Nadu, AP, Punjab, Maharashtra)",
+  "crop_applicability": "All regional field crops",
+  "intended_use": "Probabilistic synoptic outlook complementing live NWP forecasts and safety rules",
+  "prohibited_use": "Never override authoritative live NWP alerts or chemical spray wind/rain safety limits",
+  "known_limitations": [
+    "Synoptic persistence/lag predictors cannot foresee sudden convective storms or wind shifts as accurately as hourly NWP models.",
+    "Rare-event models downgraded to RESEARCH_PROTOTYPE_LOW_PRECISION when held-out F1 < 0.50 or PR-AUC < 0.40."
+  ],
+  "model_name": "weather_heavy_rain_48h_classifier",
+  "version": "2.0.0",
+  "artifact_path": "ml/models/weather_heavy_rain_48h_classifier__2.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:32:14.107969+00:00"
+}

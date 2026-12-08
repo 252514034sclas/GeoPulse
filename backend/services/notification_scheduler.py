@@ -163,15 +163,39 @@ def evaluate_user_fields(
             models.SatelliteRecordModel.field_id == field.id
         ).order_by(models.SatelliteRecordModel.recorded_date.desc()).first()
 
-        # Fetch latest soil moisture reading for this field
+        # Fetch latest soil moisture & irrigation state from the shared UnifiedIntelligenceService
+        # so alerts never contradict the Advisory/Irrigation screens or invent measured probes.
+        from services.unified_intelligence_service import UnifiedIntelligenceService
         soil_moisture = db.query(models.SoilMoistureModel).filter(
             models.SoilMoistureModel.field_id == field.id
         ).first()
+        unified_sm = UnifiedIntelligenceService.resolve_soil_moisture(field, db=db, weather_forecast=field_weather)
+        unified_irrig = UnifiedIntelligenceService.resolve_irrigation(field, db=db)
+
+        class _ResolvedSoilProxy:
+            def __init__(self, pct: float, measured: bool, rec_date: str, water_needed: Optional[bool]):
+                self.moisture_percentage = pct
+                self.is_sensor_measured = measured
+                self.recorded_date = rec_date
+                self.water_needed_now = water_needed
+
+        effective_sm = soil_moisture
+        if soil_moisture is None or unified_sm.get("value") is not None:
+            is_meas = unified_sm.get("information_type") == "MEASURED"
+            if soil_moisture is not None and getattr(soil_moisture, "moisture_percentage", None) is not None:
+                pct_val = float(soil_moisture.moisture_percentage)
+                rec_dt = str(getattr(soil_moisture, "recorded_date", None) or now_ist.strftime("%Y-%m-%d"))
+                water_needed_flag = None
+            else:
+                pct_val = float(unified_sm.get("value") or 65.0)
+                rec_dt = now_ist.strftime("%Y-%m-%d")
+                water_needed_flag = bool(unified_irrig.get("water_needed_now", False))
+            effective_sm = _ResolvedSoilProxy(pct_val, is_meas, rec_dt, water_needed_flag)
 
         candidate_alerts = AgriculturalDecisionEngine.evaluate_field(
             field=field,
             weather=field_weather,
-            soil_moisture=soil_moisture,
+            soil_moisture=effective_sm,
             satellite_record=satellite_rec,
             current_time=now_ist
         )
@@ -237,7 +261,7 @@ def evaluate_user_fields(
                 reason=alert.get("reason"),
                 source=alert.get("source", "GeoPulse Agronomic Engine"),
                 source_data_timestamp=alert.get("source_data_timestamp"),
-                confidence=alert.get("confidence", "High (90%)"),
+                confidence=str(alert.get("confidence") or "High (90%)")[:32],
                 created_at=now_utc,
                 expires_at=expires_at_utc,
                 is_read=False
@@ -252,6 +276,8 @@ def evaluate_user_fields(
 
             data_payload = {
                 "notification_id": str(event.id),
+                "user_id": str(user.id),
+                "target_user_id": str(user.id),
                 "field_id": str(field.id),
                 "field_name": field.name,
                 "category": event.category,
@@ -317,8 +343,8 @@ def evaluate_user_fields(
                 db.add(delivery)
                 deliveries_recorded += 1
 
-                # If token was marked unregistered, deactivate device record
-                if push_res.get("status") == "unregistered":
+                # Deactivate device tokens permanently rejected by FCM (404 UNREGISTERED / 403 mismatch / 400 INVALID_ARGUMENT token)
+                if push_res.get("status") in ("unregistered", "invalid_token") or push_res.get("should_deactivate"):
                     device.is_active = False
 
     db.commit()

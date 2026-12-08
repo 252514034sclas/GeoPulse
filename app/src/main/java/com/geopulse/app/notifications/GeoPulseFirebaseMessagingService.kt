@@ -47,6 +47,22 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             }
         }
 
+        /**
+         * Pure authorization check ensuring confidential FCM payloads are never
+         * persisted or shown when logged out or targeted at a different user ID.
+         */
+        fun shouldAcceptIncomingPush(
+            isLoggedIn: Boolean,
+            sessionUserId: Int,
+            payloadTargetUserId: Int?
+        ): Boolean {
+            if (!isLoggedIn || sessionUserId <= 0) return false
+            if (payloadTargetUserId != null && payloadTargetUserId > 0 && payloadTargetUserId != sessionUserId) {
+                return false
+            }
+            return true
+        }
+
         fun getSavedToken(context: Context): String? {
             return context.getSharedPreferences(PREFS_FCM, Context.MODE_PRIVATE)
                 .getString(KEY_FCM_TOKEN, null)
@@ -210,6 +226,18 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
         Log.i(TAG, "FCM Push notification received from: ${remoteMessage.from}")
 
         val data = remoteMessage.data
+        val currentUserId = UserSession.getUserId(applicationContext)
+        val targetUserId = data["target_user_id"]?.toIntOrNull() ?: data["user_id"]?.toIntOrNull()
+        if (!shouldAcceptIncomingPush(
+                isLoggedIn = UserSession.isLoggedIn(applicationContext),
+                sessionUserId = currentUserId,
+                payloadTargetUserId = targetUserId
+            )
+        ) {
+            Log.i(TAG, "Blocked incoming FCM push notification for unauthenticated or mismatched session.")
+            return
+        }
+
         val isTamil = UserSession.getLanguage(applicationContext) == "ta"
 
         val title = if (isTamil && !data["title_ta"].isNullOrBlank()) {
@@ -254,8 +282,8 @@ class GeoPulseFirebaseMessagingService : FirebaseMessagingService() {
             confidence = data["confidence"]
         )
 
-        // Store notification in repository for in-app display & alert center
-        NotificationRepository.addNotification(geoNotif)
+        // Store notification in repository bound to the authenticated user
+        NotificationRepository.addNotification(geoNotif, ownerUserId = currentUserId)
 
         // Display system status bar notification
         displaySystemNotification(

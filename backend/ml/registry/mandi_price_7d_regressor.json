@@ -1,0 +1,287 @@
+{
+  "engine": "market_intelligence",
+  "algorithm": "xgboost_log_return_over_spot",
+  "promotion_status": "HISTORICAL_BASELINE_2017_ONLY",
+  "training_dataset": "AGMARKNET Wholesale Daily Arrivals & Prices (2012-2017, Directorate of Marketing & Inspection via iancovert/Agmarknet)",
+  "dataset_license": "Public Government Agricultural Market Data (Open Research Archive)",
+  "split_strategy": "Chronological strict holdout (2012-2015 train, 2016 val, 2017 test)",
+  "sample_counts": {
+    "train": 133274,
+    "val": 32529,
+    "test": 15864
+  },
+  "target_variable": "target_price_7d (INR/quintal 5-9 days forward observed trading day)",
+  "features": [
+    "month",
+    "doy_sin",
+    "doy_cos",
+    "modal_price_t0",
+    "price_spread_t0",
+    "arrivals_t0",
+    "ret_1obs",
+    "ret_3obs",
+    "ret_7obs",
+    "roll_mean_14obs",
+    "roll_std_14obs",
+    "roll_arrivals_mean",
+    "commodity",
+    "state"
+  ],
+  "baselines": {
+    "persistence": {
+      "name": "NaivePersistence (modal_price_t0)",
+      "mae": 111.1352,
+      "rmse": 265.3655,
+      "r2": 0.9639,
+      "mape_pct": 3.336,
+      "smape_pct": 3.274,
+      "residual_mean": -7.2162,
+      "residual_std": 265.2674,
+      "n_samples": 15864
+    },
+    "rolling_14obs_mean": {
+      "name": "Rolling14ObsMean",
+      "mae": 124.4835,
+      "rmse": 264.2688,
+      "r2": 0.9642,
+      "mape_pct": 3.738,
+      "smape_pct": 3.647,
+      "residual_mean": -16.2758,
+      "residual_std": 263.7671,
+      "n_samples": 15864
+    }
+  },
+  "candidate_validation_metrics": {
+    "ridge": {
+      "mae": 159.6198,
+      "rmse": 435.7397,
+      "r2": 0.9581,
+      "mape_pct": 3.734,
+      "smape_pct": 3.627,
+      "residual_mean": 8.7406,
+      "residual_std": 435.652,
+      "n_samples": 32529
+    },
+    "random_forest": {
+      "mae": 140.2549,
+      "rmse": 382.6368,
+      "r2": 0.9677,
+      "mape_pct": 3.396,
+      "smape_pct": 3.306,
+      "residual_mean": 10.7736,
+      "residual_std": 382.4851,
+      "n_samples": 32529
+    },
+    "lightgbm": {
+      "mae": 142.26,
+      "rmse": 382.7646,
+      "r2": 0.9676,
+      "mape_pct": 3.414,
+      "smape_pct": 3.334,
+      "residual_mean": 16.1953,
+      "residual_std": 382.4218,
+      "n_samples": 32529
+    },
+    "xgboost": {
+      "mae": 139.919,
+      "rmse": 380.1423,
+      "r2": 0.9681,
+      "mape_pct": 3.401,
+      "smape_pct": 3.312,
+      "residual_mean": 8.644,
+      "residual_std": 380.0441,
+      "n_samples": 32529
+    }
+  },
+  "test_metrics": {
+    "mae": 109.269,
+    "rmse": 235.5695,
+    "r2": 0.9716,
+    "mape_pct": 3.292,
+    "smape_pct": 3.221,
+    "residual_mean": -16.2577,
+    "residual_std": 235.0078,
+    "n_samples": 15864,
+    "conformal_90_rel_halfwidth": 0.077,
+    "conformal_90_coverage": 0.9017
+  },
+  "per_commodity_test": {
+    "Black Gram Urd Beans": {
+      "ml": {
+        "mae": 405.8128,
+        "rmse": 545.406,
+        "r2": 0.4404,
+        "mape_pct": 7.11,
+        "smape_pct": 6.853,
+        "residual_mean": -107.5475,
+        "residual_std": 534.6973,
+        "n_samples": 1500
+      },
+      "persistence": {
+        "mae": 437.5227,
+        "rmse": 617.1659,
+        "r2": 0.2835,
+        "mape_pct": 7.634,
+        "smape_pct": 7.531,
+        "residual_mean": -48.5187,
+        "residual_std": 615.2558,
+        "n_samples": 1500
+      }
+    },
+    "Green Gram Moong": {
+      "ml": {
+        "mae": 291.2946,
+        "rmse": 446.125,
+        "r2": 0.4688,
+        "mape_pct": 6.337,
+        "smape_pct": 6.229,
+        "residual_mean": 28.5879,
+        "residual_std": 445.2081,
+        "n_samples": 1195
+      },
+      "persistence": {
+        "mae": 308.2753,
+        "rmse": 498.0987,
+        "r2": 0.3379,
+        "mape_pct": 6.721,
+        "smape_pct": 6.65,
+        "residual_mean": 3.0351,
+        "residual_std": 498.0895,
+        "n_samples": 1195
+      }
+    },
+    "Maize": {
+      "ml": {
+        "mae": 56.6352,
+        "rmse": 133.4137,
+        "r2": -0.0798,
+        "mape_pct": 3.574,
+        "smape_pct": 3.543,
+        "residual_mean": 12.4939,
+        "residual_std": 132.8274,
+        "n_samples": 967
+      },
+      "persistence": {
+        "mae": 63.1189,
+        "rmse": 172.0314,
+        "r2": -0.7953,
+        "mape_pct": 4.049,
+        "smape_pct": 3.861,
+        "residual_mean": 1.0403,
+        "residual_std": 172.0282,
+        "n_samples": 967
+      }
+    },
+    "Rice": {
+      "ml": {
+        "mae": 58.9299,
+        "rmse": 152.1035,
+        "r2": 0.9517,
+        "mape_pct": 2.227,
+        "smape_pct": 2.177,
+        "residual_mean": 11.8316,
+        "residual_std": 151.6427,
+        "n_samples": 4615
+      },
+      "persistence": {
+        "mae": 53.3979,
+        "rmse": 170.0747,
+        "r2": 0.9396,
+        "mape_pct": 2.136,
+        "smape_pct": 2.058,
+        "residual_mean": 6.0463,
+        "residual_std": 169.9672,
+        "n_samples": 4615
+      }
+    },
+    "Soyabean": {
+      "ml": {
+        "mae": 84.0418,
+        "rmse": 129.2407,
+        "r2": 0.3231,
+        "mape_pct": 3.133,
+        "smape_pct": 3.055,
+        "residual_mean": -49.7424,
+        "residual_std": 119.2847,
+        "n_samples": 3388
+      },
+      "persistence": {
+        "mae": 76.3445,
+        "rmse": 141.0406,
+        "r2": 0.1939,
+        "mape_pct": 2.841,
+        "smape_pct": 2.81,
+        "residual_mean": -8.894,
+        "residual_std": 140.7599,
+        "n_samples": 3388
+      }
+    },
+    "Wheat": {
+      "ml": {
+        "mae": 39.3347,
+        "rmse": 61.204,
+        "r2": 0.8527,
+        "mape_pct": 2.295,
+        "smape_pct": 2.274,
+        "residual_mean": -6.8851,
+        "residual_std": 60.8155,
+        "n_samples": 4199
+      },
+      "persistence": {
+        "mae": 41.0224,
+        "rmse": 68.6643,
+        "r2": 0.8146,
+        "mape_pct": 2.393,
+        "smape_pct": 2.37,
+        "residual_mean": -10.5035,
+        "residual_std": 67.8562,
+        "n_samples": 4199
+      }
+    }
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "num__ret_1obs",
+      "importance_share": 0.1823
+    },
+    {
+      "feature": "num__ret_3obs",
+      "importance_share": 0.1775
+    },
+    {
+      "feature": "num__ret_7obs",
+      "importance_share": 0.0928
+    },
+    {
+      "feature": "num__modal_price_t0",
+      "importance_share": 0.0373
+    },
+    {
+      "feature": "cat__state_Tamil Nadu",
+      "importance_share": 0.037
+    },
+    {
+      "feature": "num__roll_std_14obs",
+      "importance_share": 0.0349
+    }
+  ],
+  "geographic_applicability": "Historical 2012-2017 Indian APMC markets ONLY (stale for 2026 live operations)",
+  "crop_applicability": [
+    "Black Gram Urd Beans",
+    "Green Gram Moong",
+    "Maize",
+    "Rice",
+    "Soyabean",
+    "Wheat"
+  ],
+  "intended_use": "Historical research baseline; NOT approved for current 2026 price intelligence while api.data.gov.in access is blocked",
+  "prohibited_use": "MUST NOT present 2012-2017 AGMARKNET model as live 2026 market prediction",
+  "known_limitations": [
+    "Dataset ends in 2017 (9 years stale relative to 2026) and Rice/Soyabean 2017 MAE trails naive persistence.",
+    "Live api.data.gov.in AGMARKNET API timed out / returned HTTP 403; use WFP 2010-2026 or Zenodo Cotton 2010-2025 models for current trends."
+  ],
+  "model_name": "mandi_price_7d_regressor",
+  "version": "1.0.0",
+  "artifact_path": "ml/models/mandi_price_7d_regressor__1.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:33:23.918418+00:00"
+}

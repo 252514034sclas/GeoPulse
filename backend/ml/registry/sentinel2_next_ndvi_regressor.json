@@ -1,0 +1,116 @@
+{
+  "engine": "crop_health_trajectory",
+  "algorithm": "random_forest",
+  "promotion_status": "RESEARCH_PROTOTYPE",
+  "training_dataset": "Copernicus Sentinel-2 L2A Cloud-Masked COG Pixels (12 Indian Parcels) + Open-Meteo ERA5",
+  "dataset_license": "Copernicus Open Access / Planetary Computer + CC BY 4.0 ERA5",
+  "split_strategy": "Chronological 60/20/20 (Train / Val selection / Untouched Test) across real Sentinel-2 acquisitions",
+  "sample_counts": {
+    "train": 59,
+    "val": 20,
+    "test": 20,
+    "total_pairs": 99
+  },
+  "target_variable": "next_ndvi (next clear Sentinel-2 acquisition mean NDVI within <=90d)",
+  "features": [
+    "mean_ndvi",
+    "mean_ndmi",
+    "std_ndvi",
+    "b04_red_refl",
+    "b08_nir_refl",
+    "b11_swir_refl",
+    "era5_rain_14d",
+    "era5_et0_14d",
+    "era5_temp_mean_14d",
+    "era5_sm_root_mean_14d",
+    "era5_rain_30d",
+    "doy_sin",
+    "doy_cos",
+    "days_to_next"
+  ],
+  "baseline_persistence": {
+    "mae": 0.0715,
+    "rmse": 0.1004,
+    "r2": 0.5624,
+    "mape_pct": 20.825,
+    "smape_pct": 18.509,
+    "residual_mean": -0.032,
+    "residual_std": 0.0952,
+    "n_samples": 20
+  },
+  "candidate_validation_metrics": {
+    "ridge": {
+      "mae": 0.1132,
+      "rmse": 0.1403,
+      "r2": 0.3943,
+      "mape_pct": 32.945,
+      "smape_pct": 29.067,
+      "residual_mean": -0.0581,
+      "residual_std": 0.1277,
+      "n_samples": 20
+    },
+    "random_forest": {
+      "mae": 0.1124,
+      "rmse": 0.1454,
+      "r2": 0.3502,
+      "mape_pct": 32.479,
+      "smape_pct": 28.8,
+      "residual_mean": -0.0213,
+      "residual_std": 0.1438,
+      "n_samples": 20
+    },
+    "gbr": {
+      "mae": 0.1175,
+      "rmse": 0.1516,
+      "r2": 0.2928,
+      "mape_pct": 31.956,
+      "smape_pct": 29.333,
+      "residual_mean": -0.0266,
+      "residual_std": 0.1493,
+      "n_samples": 20
+    }
+  },
+  "test_metrics": {
+    "mae": 0.071,
+    "rmse": 0.1024,
+    "r2": 0.5445,
+    "mape_pct": 22.38,
+    "smape_pct": 19.772,
+    "residual_mean": -0.0226,
+    "residual_std": 0.0999,
+    "n_samples": 20
+  },
+  "top_feature_drivers": [
+    {
+      "feature": "mean_ndvi",
+      "importance_share": 0.4592
+    },
+    {
+      "feature": "b04_red_refl",
+      "importance_share": 0.2315
+    },
+    {
+      "feature": "doy_sin",
+      "importance_share": 0.0693
+    },
+    {
+      "feature": "mean_ndmi",
+      "importance_share": 0.069
+    },
+    {
+      "feature": "std_ndvi",
+      "importance_share": 0.0439
+    }
+  ],
+  "geographic_applicability": "12 Indian agricultural parcels (TN, AP, PB, MH)",
+  "crop_applicability": "Optical field parcels with clear Sentinel-2 L2A reflectance (B04, B08, B11, SCL)",
+  "intended_use": "Research prototype ONLY; kept disabled from primary advisory over deterministic slope",
+  "prohibited_use": "Never promote or surface as reliable NDVI forecast until multi-season ground phenology validation completes",
+  "known_limitations": [
+    "99 sequential pairs across 11 parcels remain research-only without multi-season crop harvest/sowing calendar ground truth."
+  ],
+  "model_name": "sentinel2_next_ndvi_regressor",
+  "version": "2.0.0",
+  "artifact_path": "ml/models/sentinel2_next_ndvi_regressor__2.0.0.joblib",
+  "saved_at_utc": "2026-12-08T04:32:24.565149+00:00"
+}

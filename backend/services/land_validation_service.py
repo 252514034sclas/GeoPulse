@@ -201,25 +201,32 @@ class LandValidationService:
 
         elements: Optional[List[Dict[str, Any]]] = None
         osm_timestamp: Optional[str] = None
-        used_mirror: Optional[str] = None
 
-        with httpx.Client(
-            timeout=6.0,
-            headers={"User-Agent": "GeoPulse-AgriValidation/1.0"},
-        ) as client:
-            for mirror in OVERPASS_MIRRORS:
-                try:
-                    resp = client.post(mirror, data={"data": query})
+        def _query_mirror(mirror_url: str) -> Optional[Tuple[List[Dict[str, Any]], Optional[str]]]:
+            try:
+                with httpx.Client(
+                    timeout=3.0,
+                    headers={"User-Agent": "GeoPulse-AgriValidation/1.0"},
+                ) as client:
+                    resp = client.post(mirror_url, data={"data": query})
                     if resp.status_code == 200:
                         data = resp.json()
                         if "elements" in data:
-                            elements = data.get("elements", [])
-                            osm_timestamp = (data.get("osm3s") or {}).get("timestamp_osm_base")
-                            used_mirror = mirror
-                            break
-                except Exception as exc:
-                    logger.debug("Overpass mirror %s unavailable: %s", mirror, exc)
-                    continue
+                            ts = (data.get("osm3s") or {}).get("timestamp_osm_base")
+                            return data.get("elements", []), ts
+            except Exception as exc:
+                logger.debug("Overpass mirror %s unavailable: %s", mirror_url, exc)
+            return None
+
+        # Race mirrors concurrently with a tight 3s cap so unreachable Overpass mirrors
+        # never push total validation past mobile HTTP timeouts (DEF-008 / DEF-012).
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(OVERPASS_MIRRORS)) as mirror_pool:
+            futures = [mirror_pool.submit(_query_mirror, m) for m in OVERPASS_MIRRORS]
+            for fut in concurrent.futures.as_completed(futures):
+                res_pair = fut.result()
+                if res_pair is not None:
+                    elements, osm_timestamp = res_pair
+                    break
 
         if elements is None:
             return {
@@ -746,6 +753,56 @@ class LandValidationService:
                 "recommended_action": "Clear this boundary and mark a cultivated farm field instead.",
                 "recommended_action_ta": "இந்த எல்லையை அழித்து, உண்மையான விவசாய வயலைத் தேர்ந்தெடுக்கவும்.",
                 "reasons": reasons,
+                "data_sources_used": sources_used,
+                "missing_or_unavailable_sources": missing_sources,
+                "image_acquisition_date": sentinel.get("image_acquisition_date") if s2_ok else None,
+                "land_cover_source": worldcover.get("source") if wc_ok else None,
+                "building_footprint_source": osm.get("source") if osm_ok else None,
+                "building_footprint_date": osm.get("osm_timestamp") if osm_ok else None,
+                "limitations": limitations,
+                "validated_at": validated_at,
+                "retry_recommended": False,
+            }
+
+        # 3B. Sub-pixel parcel guard (DEF-002): 10m WorldCover/Sentinel-2 pixel = 100 m2.
+        # Tiny boundaries below 100 m2 (~0.025 ac) cannot safely be confirmed AGRICULTURAL
+        # at HIGH confidence and break area-proportional fertilizer dosing.
+        if area_m2 < 100.0:
+            subpixel_reasons = list(reasons) + [
+                f"Marked area ({area_m2:.1f} m2) is smaller than a single 10m satellite pixel (100 m2)."
+            ]
+            return {
+                "status": "UNCERTAIN",
+                "is_agricultural_valid": False,
+                "can_register": False,
+                "confidence_level": "LOW",
+                "suitability_score": round(max(0.15, wc_crop / 100.0), 2) if wc_ok else None,
+                "area_m2": round(area_m2, 1),
+                "area_acres": round(area_acres, 4),
+                "centroid_lat": round(centroid_lat, 6),
+                "centroid_lon": round(centroid_lon, 6),
+                "building_count": b_count,
+                "minor_farm_structures_count": minor_b_count,
+                "building_coverage_pct": b_cov_pct,
+                "built_up_pct": effective_built_pct,
+                "cropland_pct": wc_crop,
+                "vegetation_pct": effective_veg_pct,
+                "water_pct": wc_water,
+                "mean_ndvi": mean_ndvi,
+                "mean_ndbi": mean_ndbi,
+                "cloud_cover_pct": cloud_pct,
+                "title": "Marked Area Too Small to Confirm",
+                "farmer_message": (
+                    "The area you marked is too small (under 100 m² / 0.025 acre) for 10m satellite imagery to "
+                    "confirm farmland reliably. Please mark the full crop plot border."
+                ),
+                "farmer_message_ta": (
+                    "நீங்கள் குறித்த நிலம் மிகச் சிறியதாக (100 சதுர மீட்டருக்கும் குறைவு) உள்ளதால் செயற்கைக்கோள் படத்தால் "
+                    "உறுதிப்படுத்த முடியவில்லை. முழு வயல் எல்லையையும் தெளிவாக வரையவும்."
+                ),
+                "recommended_action": "Redraw your boundary cleanly around the full cultivated plot (at least 100 m²).",
+                "recommended_action_ta": "குறைந்தது 100 சதுர மீட்டருக்கு மேல் உள்ள முழு வயல் எல்லையை மீண்டும் வரையவும்.",
+                "reasons": subpixel_reasons,
                 "data_sources_used": sources_used,
                 "missing_or_unavailable_sources": missing_sources,
                 "image_acquisition_date": sentinel.get("image_acquisition_date") if s2_ok else None,

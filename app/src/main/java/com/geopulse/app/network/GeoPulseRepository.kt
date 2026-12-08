@@ -353,4 +353,28 @@ class GeoPulseRepository(
         } catch (_: Exception) {}
         return@withContext null
     }
+
+    suspend fun getYieldEstimate(fieldId: Int): YieldEstimateDto? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getYieldEstimate(fieldId)
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getCropRecommendation(fieldId: Int): Map<String, Any>? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getCropRecommendation(fieldId)
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun getWeatherRisks(fieldId: Int): Map<String, Any>? = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getWeatherRisks(fieldId)
+            if (response.isSuccessful) return@withContext response.body()
+        } catch (_: Exception) {}
+        return@withContext null
+    }
 }

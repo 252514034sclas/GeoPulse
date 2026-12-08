@@ -286,7 +286,8 @@ data class SoilMoistureDto(
     @SerializedName("fallback_level") val fallbackLevel: Int? = null,
     @SerializedName("farmer_message") val farmerMessage: String? = null,
     val assumptions: List<String>? = null,
-    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null,
+    val limitations: String? = null
 )
 
 // -------------------------------------------------------------
@@ -636,6 +637,19 @@ data class AiAdvisoryDetailDto(
     @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList()
 )
 
+data class DiseaseRiskDetailDto(
+    @SerializedName("risk_level") val riskLevel: String = "LOW",
+    @SerializedName("risk_score") val riskScore: Double = 0.0,
+    @SerializedName("primary_threat") val primaryThreat: String = "",
+    @SerializedName("growth_stage") val growthStage: String = "",
+    @SerializedName("information_type") val informationType: String = "RULE_BASED_SCREENING",
+    @SerializedName("confidence_level") val confidenceLevel: String = "MODERATE",
+    val source: String = "",
+    @SerializedName("prediction_horizon") val predictionHorizon: String? = null,
+    val limitations: String? = null,
+    @SerializedName("farmer_message") val farmerMessage: String = ""
+)
+
 data class UnifiedFieldAdvisoryDto(
     val status: String,
     @SerializedName("field_id") val fieldId: Int? = null,
@@ -644,7 +658,22 @@ data class UnifiedFieldAdvisoryDto(
     @SerializedName("recent_observations_count") val recentObservationsCount: Int = 0,
     @SerializedName("official_knowledge_source") val officialKnowledgeSource: String? = null,
     @SerializedName("government_helpline") val governmentHelpline: String? = null,
-    @SerializedName("ai_advisory") val aiAdvisory: AiAdvisoryDetailDto? = null
+    @SerializedName("ai_advisory") val aiAdvisory: AiAdvisoryDetailDto? = null,
+    @SerializedName("disease_risk_detail") val diseaseRiskDetail: DiseaseRiskDetailDto? = null,
+    @SerializedName("ml_intelligence") val mlIntelligence: Map<String, Any>? = null
+)
+
+data class YieldEstimateDto(
+    @SerializedName("display_value") val displayValue: String = "",
+    @SerializedName("information_type") val informationType: String = "MODEL_ESTIMATED",
+    @SerializedName("confidence_level") val confidenceLevel: String = "MODERATE",
+    @SerializedName("confidence_score") val confidenceScore: Double = 0.0,
+    val source: String = "",
+    @SerializedName("farmer_message") val farmerMessage: String = "",
+    @SerializedName("per_ha_low") val perHaLow: Double? = null,
+    @SerializedName("per_ha_expected") val perHaExpected: Double? = null,
+    @SerializedName("per_ha_high") val perHaHigh: Double? = null,
+    @SerializedName("ml_prediction") val mlPrediction: Map<String, Any>? = null
 )
 
 data class MarketGuidanceDto(
@@ -661,7 +690,8 @@ data class MarketGuidanceDto(
     val timestamp: String? = null,
     @SerializedName("farmer_message") val farmerMessage: String,
     @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList(),
-    val records: List<MandiPriceDto> = emptyList()
+    val records: List<MandiPriceDto> = emptyList(),
+    @SerializedName("ml_prediction") val mlPrediction: Map<String, Any>? = null
 )
 
 

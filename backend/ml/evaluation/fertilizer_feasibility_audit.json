@@ -1,0 +1,100 @@
+{
+  "audit_title": "Task 3 \u2014 Fertilizer Dataset Feasibility & Scientific Preservation Audit",
+  "dataset_path": "C:\\Users\\SCAD LAB\\AndroidStudioProjects\\GeoPulse\\backend\\ml\\datasets\\processed\\fertilizer_trials_validated.csv",
+  "sample_count": 224,
+  "site_year_count": 10,
+  "paired_variable_coverage": {
+    "soil_npk_measured": false,
+    "soil_ph_or_organic_carbon": false,
+    "irrigation_regime_column": false,
+    "crops_covered": [
+      "Rice (US Mid-South N-rate trials only)"
+    ]
+  },
+  "leave_one_site_year_out_cv": {
+    "n_evaluated": 214,
+    "mean_baseline_mae_g": 35.4,
+    "ridge_mae_g": 33.44,
+    "rf_mae_g": 33.42,
+    "ridge_r2": -0.0171,
+    "rf_r2": 0.0008,
+    "per_site_years": [
+      {
+        "site_year": "Arbuckle-15",
+        "n": 20,
+        "mae_ridge": 44.4,
+        "mae_rf": 39.63,
+        "mae_mean_baseline": 49.58
+      },
+      {
+        "site_year": "Arbuckle-18",
+        "n": 20,
+        "mae_ridge": 31.09,
+        "mae_rf": 26.92,
+        "mae_mean_baseline": 31.63
+      },
+      {
+        "site_year": "Biggs-18",
+        "n": 15,
+        "mae_ridge": 46.93,
+        "mae_rf": 44.9,
+        "mae_mean_baseline": 42.05
+      },
+      {
+        "site_year": "Davis-16",
+        "n": 20,
+        "mae_ridge": 37.59,
+        "mae_rf": 37.09,
+        "mae_mean_baseline": 40.91
+      },
+      {
+        "site_year": "Marysville-18",
+        "n": 20,
+        "mae_ridge": 51.79,
+        "mae_rf": 48.76,
+        "mae_mean_baseline": 48.95
+      },
+      {
+        "site_year": "Nicolaus-17",
+        "n": 27,
+        "mae_ridge": 16.95,
+        "mae_rf": 16.56,
+        "mae_mean_baseline": 19.66
+      },
+      {
+        "site_year": "Nicolaus-18",
+        "n": 24,
+        "mae_ridge": 17.35,
+        "mae_rf": 32.48,
+        "mae_mean_baseline": 22.13
+      },
+      {
+        "site_year": "RES-15",
+        "n": 20,
+        "mae_ridge": 39.43,
+        "mae_rf": 32.73,
+        "mae_mean_baseline": 41.55
+      },
+      {
+        "site_year": "RES-16",
+        "n": 20,
+        "mae_ridge": 40.43,
+        "mae_rf": 36.71,
+        "mae_mean_baseline": 44.04
+      },
+      {
+        "site_year": "Williams-17",
+        "n": 28,
+        "mae_ridge": 24.41,
+        "mae_rf": 29.06,
+        "mae_mean_baseline": 26.79
+      }
+    ]
+  },
+  "external_soilgrids_probe": {
+    "reachable": true,
+    "http_status": 200,
+    "note": "SoilGrids returned live response"
+  },
+  "scientific_conclusion": "With only 224 single-crop Rice N-trial plots lacking Soil P/K/pH/SOC and Indian agro-climatic site variation (LOSYO R2 confirms cross-site transfer error), training a production ML fertilizer dosage engine is scientifically unjustified and unsafe. Deterministic ICAR/TNAU STCR calculations remain authoritative with explicit pH/SOC assumptions."
+}
