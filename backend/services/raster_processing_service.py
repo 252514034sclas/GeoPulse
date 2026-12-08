@@ -255,6 +255,23 @@ class RasterProcessingService:
         valid_count = int(np.sum(valid_pixels_mask))
         cloud_count = int(np.sum(mask_in_field & cloud_mask))
 
+        if valid_count == 0:
+            # An unavailable observation must not overwrite a verified cache entry.
+            return {
+                "status": "UNAVAILABLE",
+                "reason": "Insufficient valid cloud-free pixels inside the field polygon.",
+                "scene_metadata": {"scene_id": scene_id, "field_id": field_id},
+                "field_statistics": {
+                    "field_id": field_id,
+                    "total_pixels_in_boundary": field_pixel_points,
+                    "valid_clear_pixels": valid_count,
+                    "cloud_pixels": cloud_count,
+                    "ndvi": {"mean": None, "derived": False},
+                    "ndmi": {"mean": None, "derived": False},
+                },
+                "is_cached": False,
+            }
+
         red_refl = b04_raw[valid_pixels_mask].astype(np.float64) / 10000.0
         nir_refl = b08_raw[valid_pixels_mask].astype(np.float64) / 10000.0
         swir_refl = b11_10m[valid_pixels_mask].astype(np.float64) / 10000.0
