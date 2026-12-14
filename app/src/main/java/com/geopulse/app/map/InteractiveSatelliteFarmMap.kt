@@ -766,14 +766,14 @@ fun InteractiveSatelliteFarmMap(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val shortSource = when {
-                                    effectiveSource.contains("Copernicus", ignoreCase = true) -> "ESA Sentinel-2"
-                                    effectiveSource.contains("Agro-Climatic", ignoreCase = true) -> "Climate Screening"
+                                    effectiveSource.contains("Copernicus", ignoreCase = true) -> "Satellite"
+                                    effectiveSource.contains("Agro-Climatic", ignoreCase = true) -> "Weather Check"
                                     else -> effectiveSource
                                 }
                                 Text(
-                                    text = if (hasSelfIntersection) "⚠️ Boundary edges cross — tap Full GIS to redraw"
+                                    text = if (hasSelfIntersection) "⚠️ Boundary edges cross — tap Full Map to redraw"
                                     else effectiveDate?.let { "🛰️ Pass: $it · $shortSource" }
-                                        ?: "🛰️ Revisit screening · $shortSource",
+                                        ?: "🛰️ Checked via $shortSource",
                                     color = if (hasSelfIntersection) Color(0xFFFFD54F) else Color(0xFFB0BEC5),
                                     fontSize = 8.5.sp,
                                     maxLines = 1,
@@ -789,7 +789,7 @@ fun InteractiveSatelliteFarmMap(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(32.dp)
                             ) {
-                                Text("Full GIS >", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text("Full Map >", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

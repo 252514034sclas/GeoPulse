@@ -14,7 +14,7 @@ class Screen26Activity : ComponentActivity() {
             GeoPulseTheme {
                 GeoDetailScreenContent(
                     title = "Kisan Helpline & Agronomist Chat",
-                    subtitle = "Toll-free Kisan Call Center (1800-180-1551), measured field telemetry, and general TNAU/ICAR crop guidance.",
+                    subtitle = "Toll-free Kisan Call Center (1800-180-1551), live field updates, and general crop guidance.",
                     icon = Icons.Default.Phone,
                     activity = this,
                     nextActivityClass = Screen7Activity::class.java,

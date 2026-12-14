@@ -14,7 +14,7 @@ class Screen30Activity : ComponentActivity() {
             GeoPulseTheme {
                 GeoDetailScreenContent(
                     title = "Farm Records & Data Export",
-                    subtitle = "Export verified GIS field boundaries, crop metadata, and latest telemetry as RFC 7946 GeoJSON.",
+                    subtitle = "Download your saved farm borders and crop summary as a field map file (.geojson).",
                     icon = Icons.Default.Description,
                     activity = this,
                     primaryActionClass = Screen7Activity::class.java,

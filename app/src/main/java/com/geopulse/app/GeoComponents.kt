@@ -1141,8 +1141,8 @@ fun VegetationHealthModule() {
         }
     } else if (fields.isEmpty() || selectedField == null) {
         EmptyFieldStateCard(
-            title = "Crop Health & Sentinel-2 Telemetry",
-            message = "No registered agricultural fields found. Draw or trace your parcel boundary on the GIS Map to begin satellite crop vigor tracking.",
+            title = "Crop Health Check",
+            message = "No farm fields added yet. Draw your field border on the map to start tracking crop health.",
             onActionClick = {
                 context.startActivity(Intent(context, Screen7Activity::class.java))
             }
@@ -1829,7 +1829,7 @@ fun WeatherSprayingModule() {
                 Column(modifier = Modifier.padding(12.dp)) {
                     val isSafe = sprayWindow?.isSafeNow ?: weather?.spraySafe ?: false
                     val statusText = if (isLoadingTelemetry) {
-                        if (isTa) "வானிலை தரவுகள் ஆய்வு செய்யப்படுகின்றன..." else "Assessing Weather Telemetry..."
+                        if (isTa) "வானிலை தரவுகள் ஆய்வு செய்யப்படுகின்றன..." else "Checking Weather..."
                     } else if (weather != null || sprayWindow != null) {
                         if (isSafe) {
                             if (isTa) "இன்றைய நிலை: தெளிக்க உகந்த நேரம்" else "Today's Spray Status: Safe to Spray"
@@ -3508,7 +3508,7 @@ fun AgronomistChatModule() {
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (isTa) "பதிவான வயல் அளவீடுகள் (Measured Field Data)" else "Measured Field Telemetry",
+                        if (isTa) "பதிவான வயல் அளவீடுகள் (Measured Field Data)" else "Your Field Summary",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = CyanAccent
@@ -3568,7 +3568,7 @@ fun AgronomistChatModule() {
             )
             Text(
                 if (isTa) "இது பொதுவான ஆராய்ச்சி ஆலோசனை (நேரடி நபர் உரையாடல் அல்ல). பயிர் பெயரை (Paddy, Corn, Wheat, Soybean) தேடவும்."
-                else "General reference knowledge (not live chat or field-measured telemetry). Query a crop (Paddy, Corn, Wheat, Soybean) below, or call 1800-180-1551 above.",
+                else "General reference guide (not live chat). Search a crop (Paddy, Corn, Wheat, Soybean) below, or call 1800-180-1551 above.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -4389,7 +4389,7 @@ fun DataPrivacyDeletionModule() {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 if (isTa) "சரிபார்க்கப்பட்ட GIS நில எல்லைகள் மற்றும் செயற்கைக்கோள்/ஈரப்பத பதிவுகளை GeoJSON வடிவில் சேமிக்கவும்."
-                else "Export verified GIS boundary parcels and attached satellite/soil moisture telemetry as RFC 7946 GeoJSON.",
+                else "Download your saved farm borders and crop summary as a field map file (.geojson).",
                 fontSize = 12.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -4505,7 +4505,7 @@ fun DataPrivacyDeletionModule() {
                     }
                     Text(
                         if (isTa) "அனைத்து GPS எல்லைகளும் டெலிமெட்ரி தரவுகளும் உங்கள் அங்கீகரிக்கப்பட்ட கணக்குடன் தனித்தனியாகப் பாதுகாக்கப்படுகின்றன."
-                        else "All GPS boundaries, agronomy logs, and telemetry are isolated per authenticated farmer account in PostgreSQL with strict ownership checks on every query.",
+                        else "All field boundaries, crop logs, and updates are kept private to your farmer account.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp

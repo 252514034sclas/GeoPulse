@@ -296,7 +296,7 @@ private fun HomeHeader(
     val savedFarmName = remember { com.geopulse.app.network.UserSession.getFarmName(context).ifBlank { if (isTamil) "என் பண்ணை" else "My Farm" } }
     val farmerName = remember { com.geopulse.app.network.UserSession.getFullName(context).ifBlank { if (isTamil) "உழவர்" else "Farmer" } }
     var selectedFarmName by remember(savedFarmName) { mutableStateOf(savedFarmName) }
-    val defaultSubtitle = activeFieldName ?: if (isTamil) "செயற்கைக்கோள் & வானிலை கண்காணிப்பு" else "Satellite & Weather Telemetry"
+    val defaultSubtitle = activeFieldName ?: if (isTamil) "செயற்கைக்கோள் & வானிலை கண்காணிப்பு" else "Satellite & Weather Updates"
     var selectedFieldSubtitle by remember(defaultSubtitle) { mutableStateOf(defaultSubtitle) }
 
     val farmsList = remember(savedFarmName, isTamil) {
@@ -535,13 +535,13 @@ private fun FarmConditionSection(
             val pct = (satHealth.ndviValue * 100).toInt().coerceIn(0, 100)
             "$pct% · ${satHealth.healthStatus}"
         }
-        satHealth != null -> if (isTamil) "பயிர் மதிப்பீடு" else "Canopy Screened"
+        satHealth != null -> if (isTamil) "பயிர் மதிப்பீடு" else "Canopy Check"
         else -> if (isTamil) "வயல் சேர்க்க" else "Add Parcel"
     }
     val cropSubtitle = when {
-        isSyncing -> if (isTamil) "வயல் தரவு புதுப்பிக்கிறது" else "Updating parcel telemetry"
+        isSyncing -> if (isTamil) "வயல் தரவு புதுப்பிக்கிறது" else "Updating field details"
         satHealth?.ndviValue != null -> "NDVI: ${String.format(java.util.Locale.US, "%.2f", satHealth.ndviValue)} (${satHealth.recordedDate})"
-        satHealth != null -> if (isTamil) "மேகமூட்டம் · வானிலை மதிப்பீடு" else "Cloud-screened via climate"
+        satHealth != null -> if (isTamil) "மேகமூட்டம் · வானிலை மதிப்பீடு" else "Checked from weather (cloudy)"
         else -> if (isTamil) "வயலைத் தேர்ந்தெடுத்து பார்க்கவும்" else "Select parcel for greenness"
     }
 
@@ -583,7 +583,7 @@ private fun FarmConditionSection(
     val weatherSubtitle = if (windVal != null) {
         if (isTamil) "காற்று $windVal கி.மீ/மணி" else "Wind $windVal km/h"
     } else {
-        if (isTamil) "நேரடி வானிலை" else "Live Open-Meteo NWP"
+        if (isTamil) "நேரடி வானிலை" else "Live Weather"
     }
 
     val alertsValue = if (isTamil) {
@@ -610,7 +610,7 @@ private fun FarmConditionSection(
                 modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Text(
-                text = if (isTamil) "நேரடி செயற்கைக்கோள் & வானிலை" else "Live Telemetry & Model Status",
+                text = if (isTamil) "நேரடி செயற்கைக்கோள் & வானிலை" else "Today's Field Overview",
                 color = colors.textSecondary,
                 fontSize = 10.5.sp,
                 lineHeight = 13.5.sp,

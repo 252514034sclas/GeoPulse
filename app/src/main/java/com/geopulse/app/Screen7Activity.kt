@@ -453,7 +453,7 @@ fun FullGisMapTab(
                             emptyList()
                         }
                         val avgMoistureText = if (summary.averageSoilMoisture > 0.0) {
-                            "${summary.averageSoilMoisture.toInt()}% (Model)"
+                            "${summary.averageSoilMoisture.toInt()}% (Est.)"
                         } else {
                             "Check Soil"
                         }
@@ -479,7 +479,7 @@ fun FullGisMapTab(
                                 approxBags = "Open Guide",
                                 spraySafe = summary.weather?.spraySafe ?: summary.sprayingSafeToday,
                                 sprayExplanation = summary.weather?.sprayAdvice ?: "Open Weather for live spray window",
-                                source = "Persisted Field Boundary (GeoPulse Database)"
+                                source = "Saved field on your account"
                             )
                         )
                     }
@@ -582,8 +582,8 @@ fun FullGisMapTab(
                     if (showHeader) {
                         item {
                             GeoTopBar(
-                                title = "Agricultural Fields & Land Parcels",
-                                subtitle = "Field Selection · Sentinel-2 observation & live GPS boundaries · ${zones.size} Parcels",
+                                title = "My Farm Fields",
+                                subtitle = "Select a field or tap Trace Boundary to add a plot (${zones.size} saved)",
                                 actionIcon = Icons.Default.MyLocation
                             )
                         }
@@ -820,7 +820,7 @@ fun FullGisMapTab(
                                                                     hectares = finalHa,
                                                                     crop = newField.cropType,
                                                                     cropHealth = "Verified farmland · Pending next pass",
-                                                                    moisture = "${irri.currentMoisturePct.toInt()}% (Model)",
+                                                                    moisture = "${irri.currentMoisturePct.toInt()}% (Est.)",
                                                                     status = "Registered",
                                                                     offsetFraction = Offset(0.5f, 0.5f),
                                                                     polygonPoints = emptyList(),
@@ -1213,7 +1213,7 @@ fun FullGisMapTab(
                                     // 4. Irrigation Recommendations
                                     FieldFeatureRow(
                                         title = "Irrigation Recommendations",
-                                        subtitle = "FAO-56 water balance: ${currentZone.irrigationVerdict} (${currentZone.irrigationDepthMm} mm)",
+                                        subtitle = "Water needed: ${currentZone.irrigationVerdict} (${currentZone.irrigationDepthMm} mm)",
                                         icon = Icons.Default.Water,
                                         iconTint = StatusBlue,
                                         badge = "${String.format(java.util.Locale.US, "%,d", currentZone.irrigationVolumeLitres)} L",
@@ -1566,7 +1566,7 @@ fun FullAdvisoryTab(
                     item {
                         GeoTopBar(
                             title = if (isTa) "வயல் பணிகள் & திட்ட அட்டவணை" else "Farm Activities & Task Planner",
-                            subtitle = if (isTa) "தினசரி செயல்பாடுகள், தெளிப்பு நேரம் & களப்பணி திட்டம்" else "Operational schedules, spray windows & fieldwork planner"
+                            subtitle = if (isTa) "தினசரி செயல்பாடுகள், தெளிப்பு நேரம் & களப்பணி திட்டம்" else "Today's watering, spraying & farm tasks"
                         )
                     }
                 }
@@ -2065,7 +2065,7 @@ fun FullProfileSettingsTab(
                             Column {
                                 Text(fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 Text("$farmName · Active Account", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Verified Geospatial Intelligence Account", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                Text("Verified Farmer Account", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
