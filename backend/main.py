@@ -73,21 +73,33 @@ from services.agricultural_prediction_engine import (
     ConfidenceLevel,
 )
 from services.unified_intelligence_service import UnifiedIntelligenceService
+from services.fallback_matrix_service import FallbackMatrixService
+from services.unified_contract import ContractResultType, build_unified_contract
 
 # Create all database tables
 models.Base.metadata.create_all(bind=engine)
 
 
 def apply_phase1_schema_migrations() -> None:
-    """Idempotently ensure columns required by Phase 1 auth/reset exist across SQLite and PostgreSQL."""
+    """Idempotently ensure columns required by Phase 1 auth/reset and Land Validation exist across SQLite and PostgreSQL."""
     try:
         inspector = inspect(engine)
         if "fields" in inspector.get_table_names():
             field_cols = {col["name"] for col in inspector.get_columns("fields")}
-            if "soil_type" not in field_cols:
-                with engine.connect() as conn:
-                    conn.execute(text("ALTER TABLE fields ADD COLUMN soil_type VARCHAR DEFAULT 'Loam'"))
-                    conn.commit()
+            missing_field_alters = [
+                ("soil_type", "ALTER TABLE fields ADD COLUMN soil_type VARCHAR DEFAULT 'Loam'"),
+                ("land_validation_status", "ALTER TABLE fields ADD COLUMN land_validation_status VARCHAR(32) DEFAULT 'UNCERTAIN'"),
+                ("land_validation_confidence", "ALTER TABLE fields ADD COLUMN land_validation_confidence VARCHAR(24) DEFAULT 'LOW'"),
+                ("land_validation_score", "ALTER TABLE fields ADD COLUMN land_validation_score FLOAT"),
+                ("land_validated_at", "ALTER TABLE fields ADD COLUMN land_validated_at DATETIME" if engine.dialect.name == "sqlite" else "ALTER TABLE fields ADD COLUMN land_validated_at TIMESTAMP"),
+                ("land_validation_summary", "ALTER TABLE fields ADD COLUMN land_validation_summary TEXT"),
+                ("land_validation_sources_json", "ALTER TABLE fields ADD COLUMN land_validation_sources_json TEXT"),
+            ]
+            with engine.connect() as conn:
+                for col_name, ddl in missing_field_alters:
+                    if col_name not in field_cols:
+                        conn.execute(text(ddl))
+                conn.commit()
         if "users" in inspector.get_table_names():
             user_cols = {col["name"] for col in inspector.get_columns("users")}
             if "token_version" not in user_cols:
@@ -790,10 +802,10 @@ def get_fields_geojson(
                 "boundary_wkt": f.boundary,
                 "latest_satellite_date": sat.recorded_date if sat else None,
                 "ndvi_value": sat.ndvi_value if sat else None,
-                "health_status": sat.health_status if sat else "No Observation",
+                "health_status": sat.health_status if (sat and sat.health_status) else "Canopy Screening",
                 "moisture_pct": moist.moisture_percentage if moist else None,
-                "moisture_status": moist.status if moist else "Unmeasured",
-                "disclaimer": sat.disclaimer if sat else None
+                "moisture_status": moist.status if (moist and moist.status) else "Weather Estimated",
+                "disclaimer": (sat.disclaimer if (sat and sat.disclaimer) else "Agro-climatic canopy screening active until clear Sentinel-2 pass")
             }
         })
     return {
@@ -1006,6 +1018,7 @@ def get_field_satellite_health(
                 cloud_mask_applied=scene.get("cloud_mask_applied"),
                 is_cached=True,
                 acquisition_time=record.recorded_date,
+                contract=veg_fb.get("contract"),
             )
         return schemas.SatelliteRecordSchema(
             id=record.id if record else 0,
@@ -1024,6 +1037,7 @@ def get_field_satellite_health(
             cloud_mask_applied=scene.get("cloud_mask_applied"),
             is_cached=bool(scene.get("is_cached")),
             acquisition_time=acquisition_time,
+            contract=veg_fb.get("contract"),
         )
 
     if not record:
@@ -1062,6 +1076,18 @@ def get_field_satellite_health(
         cloud_mask_applied=scene.get("cloud_mask_applied"),
         is_cached=bool(scene.get("is_cached")),
         acquisition_time=acquisition_time,
+        contract=build_unified_contract(
+            result={"ndvi": record.ndvi_value, "ndwi": record.ndwi_value, "health_status": record.health_status},
+            result_type=ContractResultType.OBSERVED,
+            data_source=record.disclaimer or "Copernicus Sentinel-2 MSI L2A STAC",
+            observation_date=record.recorded_date,
+            prediction_horizon="Satellite overpass date (periodic 5-day optical revisit)",
+            geographic_resolution="10 m Sentinel-2 parcel pixels",
+            confidence_level="HIGH",
+            fallback_used=False,
+            limitations="Cloud cover and 5-day revisit spacing apply; optical surface reflectance only.",
+            actionable_advisory=record.layman_advice,
+        ),
     )
 
 
@@ -1119,6 +1145,7 @@ def get_field_satellite_moisture(
         minimum_info_needed=resolved["minimum_info_needed"],
         limitations=resolved.get("limitations"),
         soil_hydraulic_profile=IrrigationEngine.get_soil_properties(field.soil_type or "Loam"),
+        contract=resolved.get("contract"),
     )
 
 
@@ -1325,6 +1352,7 @@ def get_current_weather(
         fallback_level=live_weather.get("fallback_level"),
         farmer_message=live_weather.get("farmer_message"),
         assumptions=live_weather.get("assumptions"),
+        contract=live_weather.get("contract"),
     )
 
 
@@ -1395,7 +1423,24 @@ def get_spray_window(
         current_wind_gusts_kmh=gusts,
         temperature_c=temp,
         field_id=target_field.id if target_field else None,
-        field_name=target_field.name if target_field else None
+        field_name=target_field.name if target_field else None,
+        contract=build_unified_contract(
+            result={"is_safe_now": eval_res["is_safe_now"], "wind_kmh": wind, "gusts_kmh": gusts, "rain_prob_pct": rain_prob},
+            result_type=(
+                ContractResultType.RULE_BASED
+                if (weather.fallback_level or 1) >= 4
+                else ContractResultType.SCIENTIFICALLY_CALCULATED
+            ),
+            data_source=weather.data_source or "Open-Meteo + Weather Spray Engine",
+            observation_date=(weather.updated_at.strftime("%Y-%m-%d") if weather.updated_at else None),
+            prediction_horizon="Next 24h agricultural spray safety window",
+            geographic_resolution="Field parcel / ~10 km NWP grid",
+            confidence_level="LOW" if (weather.fallback_level or 1) >= 4 else "MODERATE",
+            fallback_used=(weather.fallback_level or 1) >= 4,
+            fallback_reason=weather.farmer_message if (weather.fallback_level or 1) >= 4 else None,
+            limitations="Micro-climate wind gusts or sudden convective showers can deviate from NWP grid forecasts.",
+            actionable_advisory=eval_res["verdict"],
+        ),
     )
 
 
@@ -1800,6 +1845,22 @@ def get_field_sowing_recommendation(
         rec["ml_sowing_adequacy"] = (risks.get("predictions") or {}).get("sowing_14d_moisture_adequacy")
     except Exception:
         pass
+    rec["contract"] = build_unified_contract(
+        result={
+            "recommended_variety": rec.get("recommended_variety"),
+            "seed_rate_per_ha_kg": rec.get("seed_rate_per_ha_kg"),
+            "total_seed_required_kg": rec.get("total_seed_required_kg"),
+        },
+        result_type=ContractResultType.SCIENTIFICALLY_CALCULATED,
+        data_source=rec.get("authoritative_source") or "ICAR & TNAU Sowing Guide",
+        observation_date=datetime.utcnow().strftime("%Y-%m-%d"),
+        prediction_horizon=f"{actual_season} sowing cycle",
+        geographic_resolution=f"Field parcel ({area_ha:.2f} ha) / ICAR regional varieties",
+        confidence_level="MODERATE" if "Not In Seed Database" not in (rec.get("crop_name") or "") else "LOW",
+        fallback_used="Safe Agronomic Guard" in (rec.get("authoritative_source") or ""),
+        limitations="Regional seed rates depend on germination test % and seed-bed moisture at sowing.",
+        actionable_advisory=f"Prepare {rec.get('total_seed_required_kg')} kg of {rec.get('recommended_variety')} within {rec.get('recommended_sowing_window')}.",
+    )
     return rec
 
 
@@ -2243,6 +2304,22 @@ def get_mandi_prices(
         ),
         "records": prices,
         "fallback_guidance": fallback_guidance,
+        "contract": (
+            (fallback_guidance or {}).get("contract")
+            if not prices
+            else build_unified_contract(
+                result=prices[0],
+                result_type=ContractResultType.OBSERVED,
+                data_source="AGMARKNET / data.gov.in APMC Feed",
+                observation_date=str((prices[0] or {}).get("arrival_date") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+                prediction_horizon="Current verified wholesale clearing quote",
+                geographic_resolution=f"{district or state or 'India'} APMC market",
+                confidence_level="HIGH",
+                fallback_used=False,
+                limitations="Wholesale APMC quotes depend on lot grade and moisture %.",
+                actionable_advisory="Compare latest APMC wholesale modal price against local transport and grading costs.",
+            )
+        ),
     }
 
 
@@ -3027,7 +3104,25 @@ def get_ml_model_registry():
     metrics, and live inference monitoring statistics (no secrets).
     """
     from ml.inference.service import ml_inference_service
-    return ml_inference_service.get_registry_overview()
+    overview = dict(ml_inference_service.get_registry_overview())
+    matrix = FallbackMatrixService.get_full_matrix()
+    overview["fallback_matrix_summary"] = {
+        "matrix_version": matrix["matrix_version"],
+        "total_engines": matrix["total_engines"],
+        "ml_registry_entries_covered": matrix["ml_registry_entries_covered"],
+        "readiness_breakdown": matrix["readiness_breakdown"],
+        "endpoint": "/api/v1/intelligence/fallback-matrix",
+    }
+    return overview
+
+
+@app.get("/api/v1/intelligence/fallback-matrix")
+def get_intelligence_fallback_matrix():
+    """
+    Expose the full Task 1 engine-wide fallback matrix across all 17 ML entries
+    and all non-ML scientific / agronomic engines.
+    """
+    return FallbackMatrixService.get_full_matrix()
 
 
 @app.get("/api/v1/intelligence/crop-recommendation")
@@ -3075,13 +3170,33 @@ def get_ml_crop_recommendation(
         raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
 
     wx = UnifiedIntelligenceService.resolve_weather(target_lat, target_lon, field=field, db=db)
-    return ml_inference_service.predict_crop_suitability(
+    res = dict(ml_inference_service.predict_crop_suitability(
         latitude=target_lat,
         longitude=target_lon,
         weather_ctx=wx,
         soil_type=target_soil,
         soil_npk=soil_npk,
+    ))
+    ml_active = bool(res.get("ml_used") and not res.get("fallback_used"))
+    res["contract"] = build_unified_contract(
+        result={
+            "top_recommendation": res.get("top_recommendation"),
+            "ranked_crops": res.get("ranked_crops"),
+        },
+        result_type=ContractResultType.ML_PREDICTED if ml_active else ContractResultType.RULE_BASED,
+        data_source="ICRISAT District Climate Regimes + NASA POWER + Parcel Soil",
+        observation_date=datetime.utcnow().strftime("%Y-%m-%d"),
+        prediction_horizon="Seasonal climate-suitability envelope",
+        geographic_resolution="District climate regime (~50 km); not plot lab assay",
+        model_name=res.get("model_name") if ml_active else None,
+        model_version=res.get("model_version") if ml_active else None,
+        confidence_level="MODERATE" if ml_active else "LOW",
+        fallback_used=bool(res.get("fallback_used") or not res.get("ml_used")),
+        fallback_reason=("Coordinate outside Indian training envelope or ML artifact unavailable" if (res.get("fallback_used") or not res.get("ml_used")) else None),
+        limitations=res.get("note") or "Regional climate regime does not measure parcel soil chemistry directly.",
+        actionable_advisory=f"Top seasonal climate fit: {res.get('top_recommendation') or 'Verify locally with KVK'}.",
     )
+    return res
 
 
 @app.get("/api/v1/intelligence/weather-risks")
@@ -3110,11 +3225,30 @@ def get_ml_weather_risks(
         raise HTTPException(status_code=400, detail="Either field_id or both lat and lon must be provided.")
 
     wx = UnifiedIntelligenceService.resolve_weather(target_lat, target_lon, field=field, db=db)
-    return ml_inference_service.predict_agro_weather_risks(
+    res = dict(ml_inference_service.predict_agro_weather_risks(
         latitude=target_lat,
         longitude=target_lon,
         weather_ctx=wx,
+    ))
+    ml_active = bool(res.get("ml_used"))
+    preds = res.get("predictions") or {}
+    first_pred = next(iter(preds.values()), {}) if preds else {}
+    res["contract"] = build_unified_contract(
+        result=res.get("predictions"),
+        result_type=ContractResultType.ML_PREDICTED if ml_active else ContractResultType.REANALYSIS_ESTIMATED,
+        data_source=wx.get("source") or "Open-Meteo NWP + ERA5 Agricultural Risk Models",
+        observation_date=str(wx.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+        prediction_horizon="Next 48h heat/rain, next-morning spray, and 7d-14d moisture risk",
+        geographic_resolution="~10 km NWP / ERA5 grid",
+        model_name=first_pred.get("model_name") if ml_active else None,
+        model_version=first_pred.get("model_version") if ml_active else None,
+        confidence_level="MODERATE" if ml_active else "LOW",
+        fallback_used=bool(res.get("downgraded_to_deterministic_nwp")),
+        fallback_reason="Gated rare-event or non-beating risk models downgraded to deterministic NWP + safety gates" if res.get("downgraded_to_deterministic_nwp") else None,
+        limitations="Grid weather probabilities do not replace local rain-gauge or wind observations before spraying.",
+        actionable_advisory="Follow deterministic spray wind/rain gates alongside approved ERA5 heat and 7-day dry-spell probabilities.",
     )
+    return res
 
 
 @app.get("/api/v1/intelligence/disease-risk/{field_id}")

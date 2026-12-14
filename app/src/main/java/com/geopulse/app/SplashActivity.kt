@@ -33,7 +33,7 @@ class SplashActivity : ComponentActivity() {
         com.geopulse.app.network.UserSession.initSession(this)
         com.geopulse.app.util.GeoLanguageManager.init(this)
         lifecycleScope.launch {
-            delay(1800.milliseconds)
+            delay(600.milliseconds)
             if (!isFinishing && !isDestroyed) {
                 if (com.geopulse.app.network.UserSession.isLoggedIn(this@SplashActivity)) {
                     startActivity(Intent(this@SplashActivity, Screen7Activity::class.java))

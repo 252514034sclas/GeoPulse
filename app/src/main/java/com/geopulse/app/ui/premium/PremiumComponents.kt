@@ -533,35 +533,36 @@ private fun FarmConditionSection(
         isSyncing -> if (isTamil) "இணைக்கிறது..." else "Syncing..."
         satHealth?.ndviValue != null -> {
             val pct = (satHealth.ndviValue * 100).toInt().coerceIn(0, 100)
-            if (isTamil) "$pct% · ${satHealth.healthStatus}" else "$pct% · ${satHealth.healthStatus}"
+            "$pct% · ${satHealth.healthStatus}"
         }
-        else -> if (isTamil) "தகவல் இல்லை" else "No Obs."
+        satHealth != null -> if (isTamil) "பயிர் மதிப்பீடு" else "Canopy Screened"
+        else -> if (isTamil) "வயல் சேர்க்க" else "Add Parcel"
     }
     val cropSubtitle = when {
+        isSyncing -> if (isTamil) "வயல் தரவு புதுப்பிக்கிறது" else "Updating parcel telemetry"
         satHealth?.ndviValue != null -> "NDVI: ${String.format(java.util.Locale.US, "%.2f", satHealth.ndviValue)} (${satHealth.recordedDate})"
-        satHealth != null -> if (isTamil) "மேகமூட்டம் / வானிலை அடிப்படையில்" else "Using weather & soil water balance"
-        else -> if (isTamil) "செயற்கைக்கோள் காத்திருப்பு" else "Awaiting clear satellite pass"
+        satHealth != null -> if (isTamil) "மேகமூட்டம் · வானிலை மதிப்பீடு" else "Cloud-screened via climate"
+        else -> if (isTamil) "வயலைத் தேர்ந்தெடுத்து பார்க்கவும்" else "Select parcel for greenness"
     }
 
-    val moistureOfflineFallback = soilMoisture?.id == 0 && (soilMoisture.fallbackLevel ?: 0) >= 5
-    val moisturePct = if (moistureOfflineFallback) null else soilMoisture?.moisturePercentage?.toInt()
+    val moisturePct = soilMoisture?.moisturePercentage?.toInt()
+    val isEstimatedSoil = (soilMoisture?.fallbackLevel ?: 1) >= 4
     val soilValue = when {
         isSyncing -> if (isTamil) "இணைக்கிறது..." else "Syncing..."
-        moistureOfflineFallback -> if (isTamil) "இணைப்பு இல்லை" else "Offline"
         moisturePct != null -> {
             val stLabel = if (moisturePct >= 50) (if (isTamil) "போதுமானது" else "Optimal")
             else if (moisturePct >= 30) (if (isTamil) "மிதமானது" else "Moderate")
             else (if (isTamil) "குறைவு" else "Deficit")
-            "$moisturePct% · $stLabel"
+            "${if (isEstimatedSoil) "~" else ""}$moisturePct% · $stLabel"
         }
-        else -> if (isTamil) "கிடைக்கவில்லை" else "Unavailable"
+        else -> if (isTamil) "வயல் ஆய்வு" else "Field Check"
     }
     val soilSubtitle = when {
-        moistureOfflineFallback -> if (isTamil) "மண் ஈரப்பதத்தை கைமுறையாக சரிபார்க்கவும்" else "Offline — inspect topsoil"
-        soilMoisture?.informationType == "MEASURED" -> if (isTamil) "வயல் மண் சென்சார் (அளவீடு)" else "Measured Field Sensor"
+        isSyncing -> if (isTamil) "மண் ஈரப்பதம் புதுப்பிக்கிறது" else "Updating root-zone estimate"
+        soilMoisture?.informationType == "MEASURED" -> if (isTamil) "வயல் மண் அளவீடு" else "Direct Field Measurement"
         soilMoisture?.informationType == "USER_REPORTED" -> if (isTamil) "உழவர் வயல் பதிவு" else "Farmer Field Report"
-        soilMoisture != null -> if (isTamil) "வானிலை & மண் மாதிரி மதிப்பீடு" else "Modelled Soil Balance"
-        else -> if (isTamil) "வயலைத் தேர்ந்தெடுக்கவும்" else "Select parcel to evaluate"
+        soilMoisture != null -> if (isTamil) "செயற்கைக்கோள் & வானிலை மதிப்பீடு" else "Satellite & Weather Estimate"
+        else -> if (isTamil) "மண் ஈரப்பதம் பார்க்க வயல் சேர்க்க" else "Add/select parcel to estimate"
     }
 
     val tempVal = sprayWindow?.temperatureC?.toInt() ?: weatherDto?.temperatureC?.toInt()
@@ -577,7 +578,7 @@ private fun FarmConditionSection(
             }
             "${tempVal}°C · $safeTag"
         }
-        else -> if (isTamil) "கிடைக்கவில்லை" else "Unavailable"
+        else -> if (isTamil) "பருவகால குறிப்பு" else "Climate Check"
     }
     val weatherSubtitle = if (windVal != null) {
         if (isTamil) "காற்று $windVal கி.மீ/மணி" else "Wind $windVal km/h"

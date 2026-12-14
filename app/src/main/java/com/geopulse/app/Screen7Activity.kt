@@ -60,6 +60,15 @@ class Screen7Activity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.geopulse.app.network.ApiClient.initFromContext(this)
+        com.geopulse.app.network.UserSession.initSession(this)
+        if (!com.geopulse.app.network.UserSession.isLoggedIn(this)) {
+            startActivity(Intent(this, LoginActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            })
+            finish()
+            return
+        }
         val initialTab = intent?.getIntExtra("TARGET_TAB", 0)?.coerceIn(0, 3) ?: 0
 
         // Ensure notification channels are registered
@@ -85,6 +94,21 @@ class Screen7Activity : ComponentActivity() {
 
         // Initialize language state
         com.geopulse.app.util.GeoLanguageManager.init(this)
+
+        // Redirect cleanly to LoginActivity if stored JWT session expires (401 Unauthorized)
+        lifecycleScope.launch {
+            com.geopulse.app.network.ApiClient.sessionExpired.collect {
+                android.widget.Toast.makeText(
+                    this@Screen7Activity,
+                    "Session expired — please sign in again",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                startActivity(Intent(this@Screen7Activity, LoginActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
+                finish()
+            }
+        }
 
         // Sync notifications with backend
         lifecycleScope.launch {
@@ -488,9 +512,9 @@ fun FullGisMapTab(
                 currentMoisturePct = irri.currentMoisturePct,
                 isTamil = false
             )
-            val moistOffline = moist.id == 0 && (moist.fallbackLevel ?: 0) >= 5
-            val healthText = sat.ndviValue?.let { "${(it * 100).toInt()}% · ${sat.healthStatus}" } ?: "No Obs."
-            val moistureText = if (moistOffline) "Check Soil" else "${moist.moisturePercentage.toInt()}% (${moist.status})"
+            val conciseHealthStatus = sat.healthStatus.substringBefore(" (").trim().ifBlank { "Canopy Screened" }
+            val healthText = sat.ndviValue?.let { "${(it * 100).toInt()}% · $conciseHealthStatus" } ?: conciseHealthStatus
+            val moistureText = "~${moist.moisturePercentage.toInt()}% (${moist.status})"
             val updatedZone = current.copy(
                 cropHealth = healthText,
                 moisture = moistureText,
@@ -589,6 +613,7 @@ fun FullGisMapTab(
 
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(end = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(zones) { zone ->
@@ -626,7 +651,7 @@ fun FullGisMapTab(
                                             statusNotice = "Tap 3 or more points on the map to enclose your farmland parcel."
                                         }
                                     },
-                                    label = { Text("+ Add Parcel", fontWeight = FontWeight.Bold) },
+                                    label = { Text("Add Parcel", fontWeight = FontWeight.Bold) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }
@@ -854,11 +879,13 @@ fun FullGisMapTab(
                                                     fontSize = 11.5.sp,
                                                     color = PineDark
                                                 )
-                                                Text(
-                                                    text = "Cropland: ${valRes.croplandPct.toInt()}% · Built-up: ${valRes.builtUpPct.toInt()}% · Buildings: ${valRes.buildingCount}",
-                                                    fontSize = 10.5.sp,
-                                                    color = PineDark.copy(alpha = 0.75f)
-                                                )
+                                                if (!valRes.status.equals("UNAVAILABLE", ignoreCase = true)) {
+                                                    Text(
+                                                        text = "Cropland: ${valRes.croplandPct.toInt()}% · Built-up: ${valRes.builtUpPct.toInt()}% · Buildings: ${valRes.buildingCount}",
+                                                        fontSize = 10.5.sp,
+                                                        color = PineDark.copy(alpha = 0.75f)
+                                                    )
+                                                }
                                                 if (valRes.retryRecommended) {
                                                     Text(
                                                         text = valRes.recommendedAction,

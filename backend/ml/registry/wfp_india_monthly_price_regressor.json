@@ -314,5 +314,17 @@
   "model_name": "wfp_india_monthly_price_regressor",
   "version": "2.0.0",
   "artifact_path": "ml/models/wfp_india_monthly_price_regressor__2.0.0.joblib",
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/market_deep_evaluation.json",
+    "per_commodity_2025_2026_n_test_each": 105,
+    "seasonal_beats_persistence_commodities": [
+      "Potatoes"
+    ],
+    "potatoes_persistence_vs_seasonal_rmse": [
+      1.575,
+      1.234
+    ],
+    "decision": "Remains RESEARCH_PROTOTYPE_PERSISTENCE_COMPETITIVE; monthly prices behave as random walk; surface latest_verified_observation + is_stale_archive + stale_warning."
+  },
   "saved_at_utc": "2026-12-08T04:32:03.814567+00:00"
 }

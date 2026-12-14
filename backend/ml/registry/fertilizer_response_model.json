@@ -23,7 +23,20 @@
   "prohibited_use": "NEVER train ML on FertilizerCalculator formula outputs or override basal/split agronomic safety caps",
   "known_limitations": [
     "Validated open trial dataset originates from US rice N-rate trials (10 site-years); 0 paired Tamil Nadu STCR field rows exist yet.",
-    "ISRIC SoilGrids REST API timed out at 20s during ingestion; requires live farmer Soil Health Card NPK inputs."
+    "Leave-One-Site-Year-Out CV (n=214 across 10 site-years) yields Ridge R2=-0.0171 (MAE 33.44 g) and RF R2=0.0008 (MAE 33.42 g vs 35.40 g baseline), proving single-crop US nitrogen trials lacking Soil P/K/pH/SOC cannot safely power Indian dosage ML.",
+    "Baseline STCR/ICAR calculations transparently disclose pH=6.5 and SOC=0.5% assumptions until Soil Health Card lab values are supplied."
   ],
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/fertilizer_feasibility_audit.json",
+    "sample_count": 224,
+    "site_year_count": 10,
+    "losyo_mean_baseline_mae_g": 35.4,
+    "losyo_ridge_mae_g": 33.44,
+    "losyo_ridge_r2": -0.0171,
+    "losyo_rf_mae_g": 33.42,
+    "losyo_rf_r2": 0.0008,
+    "soilgrids_reachable": true,
+    "decision": "Retain ICAR/TNAU STCR calculations with explicit soil_assumptions"
+  },
   "saved_at_utc": "2026-12-08T04:35:09.364743+00:00"
 }

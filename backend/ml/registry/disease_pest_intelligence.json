@@ -14,7 +14,19 @@
   "prohibited_use": "NEVER fabricate disease labels or enable unvalidated clinical disease diagnosis in production",
   "known_limitations": [
     "PlantVillage images use controlled studio leaf backgrounds and exclude Indian paddy/cotton field lighting.",
-    "Environmental risk warnings (temperature/RH/rain wetness) are explicitly separated from visual disease diagnosis."
+    "Clinical image classification remains strictly disabled (`image_classification.enabled = false`).",
+    "Production DiseaseRiskService provides weather + GDD growth-stage + Magnus dew-point leaf-wetness risk screening (`diagnosis_confirmed = false`, `confirmed_diagnosis = null`) with `possible_symptoms` and preventive IPM clearly separated from unconfirmed lab/image diagnosis."
   ],
+  "v2_completion_audit": {
+    "risk_screening_service": "DiseaseRiskService (services/disease_risk_service.py)",
+    "image_classification_enabled": false,
+    "image_classification_status": "GATED_NOT_ENABLED",
+    "four_way_distinction_enforced": [
+      "environmental_risk_factors",
+      "possible_symptoms_UNCONFIRMED",
+      "confirmed_diagnosis_null",
+      "recommended_preventive_scouting"
+    ]
+  },
   "saved_at_utc": "2026-12-08T04:35:09.364743+00:00"
 }

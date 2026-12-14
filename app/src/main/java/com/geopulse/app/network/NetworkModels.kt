@@ -352,7 +352,8 @@ data class FertilizerCalcDto(
     val confidence: String? = null,
     @SerializedName("fallback_level") val fallbackLevel: Int? = null,
     @SerializedName("farmer_message") val farmerMessage: String? = null,
-    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null
+    @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String>? = null,
+    @SerializedName("soil_assumptions") val soilAssumptions: Map<String, Any>? = null
 )
 
 // -------------------------------------------------------------
@@ -641,6 +642,8 @@ data class DiseaseRiskDetailDto(
     @SerializedName("risk_level") val riskLevel: String = "LOW",
     @SerializedName("risk_score") val riskScore: Double = 0.0,
     @SerializedName("primary_threat") val primaryThreat: String = "",
+    @SerializedName("diagnosis_confirmed") val diagnosisConfirmed: Boolean = false,
+    @SerializedName("possible_symptoms") val possibleSymptoms: List<String> = emptyList(),
     @SerializedName("growth_stage") val growthStage: String = "",
     @SerializedName("information_type") val informationType: String = "RULE_BASED_SCREENING",
     @SerializedName("confidence_level") val confidenceLevel: String = "MODERATE",
@@ -691,6 +694,8 @@ data class MarketGuidanceDto(
     @SerializedName("farmer_message") val farmerMessage: String,
     @SerializedName("minimum_info_needed") val minimumInfoNeeded: List<String> = emptyList(),
     val records: List<MandiPriceDto> = emptyList(),
+    @SerializedName("is_stale_archive") val isStaleArchive: Boolean = false,
+    @SerializedName("stale_warning") val staleWarning: String? = null,
     @SerializedName("ml_prediction") val mlPrediction: Map<String, Any>? = null
 )
 

@@ -95,5 +95,22 @@
   "model_name": "tn_cotton_weekly_price_regressor",
   "version": "1.0.0",
   "artifact_path": "ml/models/tn_cotton_weekly_price_regressor__1.0.0.joblib",
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/market_deep_evaluation.json",
+    "n_test_horizon": 200,
+    "1w_persistence_rmse": 257.459,
+    "1w_rf_rmse": 258.633,
+    "4w_persistence_rmse": 379.316,
+    "4w_rf_rmse": 405.593,
+    "lodo_perambalur_persistence_vs_rf_rmse": [
+      211.029,
+      241.266
+    ],
+    "lodo_salem_persistence_vs_rf_rmse": [
+      692.081,
+      699.653
+    ],
+    "decision": "Remains gated as RESEARCH_PROTOTYPE_PERSISTENCE_COMPETITIVE (cannot beat random-walk persistence); market endpoint stamps explicit 2025 archive age warnings."
+  },
   "saved_at_utc": "2026-12-08T04:32:04.792643+00:00"
 }

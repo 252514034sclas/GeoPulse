@@ -163,18 +163,54 @@ class GeoPulseRepository(
             if (response.isSuccessful && response.body() != null) {
                 return@withContext response.body()!!
             }
-        } catch (_: Exception) {}
-        return@withContext LandValidationResponseDto(
-            status = "UNAVAILABLE",
-            isAgriculturalValid = false,
-            canRegister = false,
-            confidenceLevel = "LOW",
-            title = "Land Verification Temporarily Unavailable",
-            farmerMessage = "Could not reach GeoPulse land verification services. Please check your connection and retry.",
-            farmerMessageTa = "நில சரிபார்ப்பு சேவைகள் தற்போது கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.",
-            recommendedAction = "Retry land check when internet returns.",
-            retryRecommended = true
-        )
+            val errCode = response.code()
+            val rawErr = response.errorBody()?.string()
+            val parsedDetail = rawErr?.takeIf { it.isNotBlank() }?.let { raw ->
+                try {
+                    val json = com.google.gson.JsonParser.parseString(raw).asJsonObject
+                    json.getAsJsonObject("detail")?.get("message")?.asString
+                        ?: json.get("detail")?.asString
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (errCode == 401) {
+                return@withContext LandValidationResponseDto(
+                    status = "UNAVAILABLE",
+                    isAgriculturalValid = false,
+                    canRegister = false,
+                    confidenceLevel = "LOW",
+                    title = "Session Expired — Sign In Required",
+                    farmerMessage = parsedDetail ?: "Please sign in again to verify and save your field boundary.",
+                    farmerMessageTa = "தொடர மீண்டும் உள்நுழையவும்.",
+                    recommendedAction = "Log in again and retry Verify & Save.",
+                    retryRecommended = true
+                )
+            }
+            return@withContext LandValidationResponseDto(
+                status = "UNAVAILABLE",
+                isAgriculturalValid = false,
+                canRegister = false,
+                confidenceLevel = "LOW",
+                title = "Land Verification Error (HTTP $errCode)",
+                farmerMessage = parsedDetail ?: "Verification server returned HTTP $errCode. Please check polygon vertices and retry.",
+                farmerMessageTa = "நில சரிபார்ப்பு பிழை (HTTP $errCode). மீண்டும் முயற்சிக்கவும்.",
+                recommendedAction = "Retry land check.",
+                retryRecommended = true
+            )
+        } catch (e: Exception) {
+            return@withContext LandValidationResponseDto(
+                status = "UNAVAILABLE",
+                isAgriculturalValid = false,
+                canRegister = false,
+                confidenceLevel = "LOW",
+                title = "Land Verification Temporarily Unavailable",
+                farmerMessage = "Could not reach GeoPulse land verification services (${e.javaClass.simpleName}). Confirm backend connection and retry.",
+                farmerMessageTa = "நில சரிபார்ப்பு சேவைகள் தற்போது கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.",
+                recommendedAction = "Ensure backend server is running and retry.",
+                retryRecommended = true
+            )
+        }
     }
 
     suspend fun createValidatedDrawnField(name: String, cropType: String, boundaryWkt: String): FieldCreateOutcome = withContext(Dispatchers.IO) {

@@ -112,5 +112,18 @@
   "model_name": "sentinel2_next_ndvi_regressor",
   "version": "2.0.0",
   "artifact_path": "ml/models/sentinel2_next_ndvi_regressor__2.0.0.joblib",
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/satellite_deep_audit.json",
+    "raw_stac_scenes_total": 150,
+    "raw_stac_unique_parcels": 15,
+    "raw_stac_max_date": "2026-10-04",
+    "paired_series_scenes_evaluated": 136,
+    "lopo_cv_pairs": 99,
+    "lopo_persistence_mae": 0.0723,
+    "lopo_rf_mae": 0.0923,
+    "lopo_persistence_rmse": 0.1135,
+    "lopo_rf_rmse": 0.1215,
+    "decision": "Kept gated as RESEARCH_PROTOTYPE; deterministic clear-scene slope & GDD/weather canopy screening active."
+  },
   "saved_at_utc": "2026-12-08T04:32:24.565149+00:00"
 }

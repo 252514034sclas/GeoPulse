@@ -259,8 +259,8 @@ class DiseaseRiskService:
             )
 
         limitations = (
-            "Weather-, leaf-wetness- and crop-stage screening indicator ONLY — NOT a confirmed laboratory pathology diagnosis "
-            "and PlantVillage visual image classification remains GATED/DISABLED for Indian field imagery."
+            "Weather-, leaf-wetness- and crop-stage screening indicator ONLY — NOT a visual leaf pathology diagnosis "
+            "or confirmed laboratory pathology diagnosis, and PlantVillage visual image classification remains GATED/DISABLED for Indian field imagery."
         )
 
         contract = build_unified_contract(

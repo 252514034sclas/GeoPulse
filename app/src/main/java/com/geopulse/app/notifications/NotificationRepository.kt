@@ -436,7 +436,7 @@ fun GeoNotificationDialog(
                                 text = if (isTa)
                                     "இந்த பிரிவில் புதிய அறிவிப்புகள் ஏதுமில்லை. செயற்கைக்கோள் & வானிலை மாதிரிகள் புதுப்பிக்கப்படும் போது ஆலோசனைகள் இங்கு தோன்றும்."
                                 else
-                                    "No active advisories for this category. Field-specific recommendations will appear here as sensor & satellite models update.",
+                                    "No active advisories for this category. Field-specific recommendations will appear here as satellite & weather models update.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center

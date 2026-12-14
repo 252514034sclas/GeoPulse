@@ -2898,6 +2898,15 @@ fun FertilizationPlanModule() {
                             calc.safetyTips.take(2).forEach { tip ->
                                 Text("• $tip", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
                             }
+                            calc.soilAssumptions?.let { sa ->
+                                val ph = sa["assumed_ph_range"] ?: "6.5 - 7.5"
+                                val soc = sa["assumed_organic_carbon"] ?: "Medium (~0.5%)"
+                                Text(
+                                    text = "Baseline soil assumptions: pH $ph · SOC $soc (link Soil Health Card for lab calibration)",
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -3528,7 +3537,7 @@ fun AgronomistChatModule() {
                         aiBrief?.diseaseRiskDetail?.let { dr ->
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (isTa) "நோய்/பூச்சி அபாய மதிப்பீடு (${dr.riskLevel}): ${dr.primaryThreat}" else "Pest & Disease Screening (${dr.riskLevel}): ${dr.primaryThreat}",
+                                text = if (isTa) "பயிர் நோய் அபாய மதிப்பீடு (${dr.riskLevel} · உறுதிப்படுத்தப்படாதது): ${dr.primaryThreat}" else "Crop disease risk (${dr.riskLevel} · UNCONFIRMED): ${dr.primaryThreat}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldAccent
@@ -3538,6 +3547,13 @@ fun AgronomistChatModule() {
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (dr.possibleSymptoms.isNotEmpty()) {
+                                Text(
+                                    text = "Possible symptoms to scout: ${dr.possibleSymptoms.joinToString(" · ")}",
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -3761,11 +3777,19 @@ fun MarketCommodityModule() {
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "${g.commodity} Guidance (${g.informationType} · ${g.confidenceLevel})",
+                            "${g.commodity} Latest verified market trend (${g.informationType} · ${g.confidenceLevel})",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = EmeraldPrimary
                         )
+                        if (g.isStaleArchive && !g.staleWarning.isNullOrBlank()) {
+                            Text(
+                                text = g.staleWarning,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = GoldAccent
+                            )
+                        }
                         Text(g.farmerMessage, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "Indicative Range: Rs ${g.minPrice.toInt()} – Rs ${g.maxPrice.toInt()}/q (${g.trendSummary})",

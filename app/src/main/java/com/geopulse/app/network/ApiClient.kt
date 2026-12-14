@@ -74,6 +74,9 @@ object ApiClient {
     @Volatile
     var authToken: String? = null
 
+    private val _sessionExpired = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val sessionExpired: kotlinx.coroutines.flow.SharedFlow<Unit> = _sessionExpired
+
     private var retrofitInstance: Retrofit? = null
     private var apiServiceInstance: GeoPulseApiService? = null
 
@@ -86,14 +89,26 @@ object ApiClient {
                 val original = chain.request()
                 val requestBuilder = original.newBuilder()
                 val token = authToken ?: appContext?.let { UserSession.getToken(it) }
+                val hadAuth = !token.isNullOrBlank()
                 token?.let {
                     requestBuilder.header("Authorization", "Bearer $it")
                 }
-                chain.proceed(requestBuilder.build())
+                val response = chain.proceed(requestBuilder.build())
+                val path = original.url.encodedPath
+                if (response.code == 401 && hadAuth && !path.contains("/auth/")) {
+                    authToken = null
+                    appContext?.let { ctx ->
+                        try {
+                            UserSession.clearSession(ctx)
+                        } catch (_: Exception) {}
+                    }
+                    _sessionExpired.tryEmit(Unit)
+                }
+                response
             }
             .addInterceptor(logging)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()

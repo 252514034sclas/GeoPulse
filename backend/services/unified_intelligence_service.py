@@ -346,7 +346,7 @@ class UnifiedIntelligenceService:
                 pct = max(0.0, min(100.0, float(user_obs.observed_value)))
                 msg = (
                     f"Using your recent field check ({pct:.0f}% available moisture). "
-                    "Add an automated probe reading for higher precision."
+                    "Satellite & weather water balance will continue tracking daily depletion."
                 )
             return build_variable_assessment(
                 variable="soil_moisture",
@@ -363,7 +363,7 @@ class UnifiedIntelligenceService:
                 assumptions=[f"Field check reflects representative moisture for {field.name}."],
                 caveats=["Field feel and rain checks may underestimate subsoil dryness below 15 cm."],
                 farmer_message=msg,
-                minimum_info_needed=["Automated soil probe reading if available"],
+                minimum_info_needed=["Log an updated topsoil check after major rainfall or irrigation"],
             )
 
         # Tier 3: Weather + Rainfall Soil Water Balance (Open-Meteo Root-Zone + FAO-56 Soil AWC)
@@ -423,10 +423,10 @@ class UnifiedIntelligenceService:
                     f"Assumes soil texture is {soil_type}.",
                     "Regional weather grid (9–11 km) approximates parcel rainfall unless local gauge differs.",
                 ],
-                caveats=["Not a physical soil sensor reading; check topsoil with a trowel before pumping."],
+                caveats=["Satellite/weather model estimate (not an in-situ soil sensor); check topsoil with a trowel before pumping."],
                 farmer_message=(
-                    f"Your field sensor is not connected. GeoPulse estimated {pct:.0f}% soil-water availability "
-                    f"using recent weather, rainfall, and {soil_type} soil properties."
+                    f"Satellite & weather water-balance estimate: ~{pct:.0f}% soil-water availability "
+                    f"from Open-Meteo rainfall, ET0, and {soil_type} soil properties (model estimate, not a field sensor)."
                 ),
                 minimum_info_needed=[
                     "Log a quick topsoil feel check (Dry / Moist / Wet) in Observations",
@@ -499,11 +499,11 @@ class UnifiedIntelligenceService:
                         "Canopy cover assumed adequate to reflect moisture status.",
                     ],
                     caveats=[
-                        "Do not treat NDMI as a soil probe measurement; clouds or young seedlings weaken correlation."
+                        "Do not treat satellite NDMI as an in-situ soil sensor; clouds or young seedlings weaken correlation."
                     ],
                     farmer_message=(
-                        f"Soil probe and weather model are offline. Recent satellite leaf hydration (NDMI {ndmi:.2f}) "
-                        "suggests moderate moisture—check root-zone soil 10 cm deep before irrigating."
+                        f"Estimated from Copernicus Sentinel-2 canopy water index (NDMI {ndmi:.2f}) and soil profile "
+                        "(satellite proxy, not a field sensor) — check root-zone soil 10 cm deep before irrigating."
                     ),
                     minimum_info_needed=["Farmer topsoil check", "Soil texture & last irrigation date"],
                 )
@@ -528,13 +528,13 @@ class UnifiedIntelligenceService:
             confidence_score=0.28,
             fallback_level=5,
             assumptions=[
-                f"No sensor, weather water-balance, or clear satellite observation available.",
+                f"Live weather water-balance and clear optical satellite pass temporarily unavailable; using {soil_type}/{crop_type} baseline.",
                 f"Assumes typical {soil_type} drainage under {crop_type}.",
             ],
-            caveats=["Low-confidence heuristic only. Always inspect topsoil before pump scheduling."],
+            caveats=["Provisional baseline estimate (not a physical field sensor). Always inspect topsoil before pump scheduling."],
             farmer_message=(
-                f"Your field sensor and weather soil model are offline. Based on your {soil_type} soil and "
-                f"{crop_type}, GeoPulse provides a provisional check only — log a quick soil observation to improve accuracy."
+                f"Provisional soil-water estimate (~{base_pct:.0f}%) based on your {soil_type} soil profile and "
+                f"{crop_type} stage (baseline model, not a field sensor) — log a quick topsoil feel check to refine accuracy."
             ),
             minimum_info_needed=[
                 "Manual soil feel observation (Dry / Damp / Wet)",
@@ -600,7 +600,11 @@ class UnifiedIntelligenceService:
             return payload
 
         # Tier 2: Secondary Provider (NASA POWER LaRC Agroclimatology)
-        nasa = NasaPowerAdapter.get_agroclimatology(lat, lon)
+        try:
+            nasa = NasaPowerAdapter.get_agroclimatology(lat, lon) or {}
+        except Exception as exc:
+            logger.warning("[UnifiedAI] NasaPowerAdapter failed cleanly: %s", exc.__class__.__name__)
+            nasa = {}
         nasa_live = nasa.get("status") == "LIVE_SUCCESS"
 
         # Tier 3A: Farmer-Reported Weather Observation

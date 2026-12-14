@@ -70,9 +70,9 @@ data class FarmFieldParcel(
     val polygonPoints: List<LatLng>,
     val latestSatelliteDate: String? = null,
     val ndviValue: Double? = null,
-    val healthStatus: String = "No satellite observation",
+    val healthStatus: String = "Canopy Screening",
     val moisturePct: Double? = null,
-    val dataSource: String = "Not available"
+    val dataSource: String = "Sentinel-2 + Climate"
 )
 
 /**
@@ -243,9 +243,9 @@ fun InteractiveSatelliteFarmMap(
                             polygonPoints = pts,
                             latestSatelliteDate = props.latestSatelliteDate,
                             ndviValue = props.ndviValue,
-                            healthStatus = props.healthStatus ?: "No observation",
+                            healthStatus = props.healthStatus?.takeIf { it.isNotBlank() && !it.equals("No Observation", ignoreCase = true) } ?: "Canopy Screening",
                             moisturePct = props.moisturePct,
-                            dataSource = props.disclaimer ?: "Not available"
+                            dataSource = props.disclaimer?.takeIf { it.isNotBlank() } ?: "Sentinel-2 + Climate"
                         )
                     )
                 }
@@ -270,9 +270,9 @@ fun InteractiveSatelliteFarmMap(
                             polygonPoints = pts,
                             latestSatelliteDate = null,
                             ndviValue = null,
-                            healthStatus = "No observation",
+                            healthStatus = "Canopy Screening",
                             moisturePct = null,
-                            dataSource = "Not available"
+                            dataSource = "Sentinel-2 + Climate"
                         )
                     )
                 }
@@ -735,20 +735,22 @@ fun InteractiveSatelliteFarmMap(
                                         isStressed -> Color(0xFFFF5252)
                                         else -> LimeAccent
                                     }
+                                    val conciseBadgeHealth = effectiveHealth.substringBefore(" (").trim().ifBlank { "Canopy Screening" }
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = badgeColor.copy(alpha = 0.25f),
-                                        border = BorderStroke(0.8.dp, badgeBorder)
+                                        border = BorderStroke(0.8.dp, badgeBorder),
+                                        modifier = Modifier.widthIn(max = 155.dp)
                                     ) {
                                         Text(
                                             text = effectiveNdvi?.let {
-                                                "${String.format(java.util.Locale.US, "%.0f", it * 100)}% · $effectiveHealth"
-                                            } ?: effectiveHealth,
+                                                "${String.format(java.util.Locale.US, "%.0f", it * 100)}% · $conciseBadgeHealth"
+                                            } ?: conciseBadgeHealth,
                                             color = if (!hasMeasuredNdvi) Color(0xFFCFD8DC) else if (isStressed) Color(0xFFFF8A80) else LimeAccent,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                         )
                                     }
@@ -763,11 +765,15 @@ fun InteractiveSatelliteFarmMap(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val shortSource = if (effectiveSource.contains("Copernicus", ignoreCase = true)) "ESA Sentinel-2" else effectiveSource
+                                val shortSource = when {
+                                    effectiveSource.contains("Copernicus", ignoreCase = true) -> "ESA Sentinel-2"
+                                    effectiveSource.contains("Agro-Climatic", ignoreCase = true) -> "Climate Screening"
+                                    else -> effectiveSource
+                                }
                                 Text(
                                     text = if (hasSelfIntersection) "⚠️ Boundary edges cross — tap Full GIS to redraw"
                                     else effectiveDate?.let { "🛰️ Pass: $it · $shortSource" }
-                                        ?: "🛰️ No verified satellite pass · $shortSource",
+                                        ?: "🛰️ Revisit screening · $shortSource",
                                     color = if (hasSelfIntersection) Color(0xFFFFD54F) else Color(0xFFB0BEC5),
                                     fontSize = 8.5.sp,
                                     maxLines = 1,

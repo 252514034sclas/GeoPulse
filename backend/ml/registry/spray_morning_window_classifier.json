@@ -238,5 +238,24 @@
   "model_name": "spray_morning_window_classifier",
   "version": "2.0.0",
   "artifact_path": "ml/models/spray_morning_window_classifier__2.0.0.joblib",
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/weather_spray_deep_audit.json",
+    "n_test_2026": 4008,
+    "positive_rate": 0.0432,
+    "pr_auc": 0.3172,
+    "brier_score": 0.0344,
+    "best_threshold_f1": {
+      "threshold": 0.2,
+      "f1": 0.3846,
+      "precision": 0.316,
+      "recall": 0.4913
+    },
+    "deterministic_persistence_f1": 0.2586,
+    "per_hub_pr_auc_range": [
+      0.1531,
+      0.6274
+    ],
+    "decision": "Kept gated as RESEARCH_PROTOTYPE_LOW_PRECISION; deterministic evaluate_spray_safety rules remain authoritative."
+  },
   "saved_at_utc": "2026-12-08T04:32:34.971782+00:00"
 }

@@ -238,5 +238,24 @@
   "model_name": "weather_heavy_rain_48h_classifier",
   "version": "2.0.0",
   "artifact_path": "ml/models/weather_heavy_rain_48h_classifier__2.0.0.joblib",
+  "v2_completion_audit": {
+    "audit_report": "backend/ml/evaluation/weather_spray_deep_audit.json",
+    "n_test_2026": 4020,
+    "positive_rate": 0.056,
+    "pr_auc": 0.288,
+    "brier_score": 0.0489,
+    "best_threshold_f1": {
+      "threshold": 0.25,
+      "f1": 0.3459,
+      "precision": 0.2909,
+      "recall": 0.4267
+    },
+    "deterministic_rain_10mm_baseline_f1": 0.298,
+    "per_hub_pr_auc_range": [
+      0.0823,
+      0.602
+    ],
+    "decision": "Kept gated as RESEARCH_PROTOTYPE_LOW_PRECISION; live NWP forecasts remain authoritative."
+  },
   "saved_at_utc": "2026-12-08T04:32:14.107969+00:00"
 }

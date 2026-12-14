@@ -176,7 +176,7 @@ class AgriculturalDecisionEngine:
                         water_volume_ta = f"{vol_litres:,.0f} லிட்டர் (~{depth_mm:.1f} மி.மீ மாதிரி கணிப்பு)"
                         moisture_src_en = "Sensor-measured root-zone moisture" if is_sensor_measured else "Estimated root-zone moisture (weather & soil model)"
                         moisture_src_ta = "சென்சார் அளவீட்டு ஈரப்பதம்" if is_sensor_measured else "மாதிரி கணிப்பு ஈரப்பதம்"
-                        conf_label = "High (Measured Sensor)" if is_sensor_measured else "Moderate (Weather & Soil Model Estimate)"
+                        conf_label = "High (Measured Sensor)" if is_sensor_measured else "Moderate (Weather & Soil Model)"
 
                         candidate_alerts.append({
                             "category": "Irrigation",
@@ -185,7 +185,7 @@ class AgriculturalDecisionEngine:
                             "title_en": f"Irrigation Needed: {field_name}",
                             "title_ta": f"நீர்ப்பாசனம் தேவை: {field_name}",
                             "message_en": (
-                                f"Estimated watering need for {crop_type}: ~{depth_mm:.0f} mm ({water_volume_fmt}). "
+                                f"Estimated watering need for {crop_type}: {water_volume_fmt}. "
                                 f"{moisture_src_en}: {current_moisture_pct:.0f}%. Feel soil 10 cm deep before pumping."
                             ),
                             "message_ta": (

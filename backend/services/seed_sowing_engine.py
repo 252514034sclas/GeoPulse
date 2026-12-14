@@ -282,7 +282,8 @@ class SeedSowingEngine:
             bags_label = f"~{suckers_total} healthy suckers / tissue-culture plantlets (~1,300/acre)"
         else:
             total_bags_approx = math.ceil(total_seeds_kg / 25.0)
-            bags_label = f"{total_bags_approx} standard bags"
+            bag_unit = "standard bag" if total_bags_approx == 1 else "standard bags"
+            bags_label = f"{total_bags_approx} {bag_unit}"
 
         return {
             "crop_name": crop_info["name"],

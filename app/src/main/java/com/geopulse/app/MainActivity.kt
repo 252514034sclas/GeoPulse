@@ -74,23 +74,18 @@ class MainActivity : ComponentActivity() {
         // Initialize Android notification channels
         GeoPulseFirebaseMessagingService.createNotificationChannels(this)
 
-        // Android 13+ (API 33+) POST_NOTIFICATIONS runtime permission request
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        }
-
-        // Retrieve and register FCM token if available
-        try {
-            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-                if (task.isSuccessful && !task.result.isNullOrBlank()) {
-                    Log.i(TAG, "FCM Device Token retrieved: ${task.result.take(20)}...")
-                    GeoPulseFirebaseMessagingService.registerDeviceWithBackend(this, task.result)
+        // Retrieve and register FCM token only when user already holds a valid session
+        if (UserSession.isLoggedIn(this)) {
+            try {
+                FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                    if (task.isSuccessful && !task.result.isNullOrBlank()) {
+                        Log.i(TAG, "FCM Device Token retrieved: ${task.result.take(20)}...")
+                        GeoPulseFirebaseMessagingService.registerDeviceWithBackend(this, task.result)
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Firebase Messaging initialization: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Firebase Messaging initialization: ${e.message}")
         }
 
         if (handleNotificationRouting(intent)) {
