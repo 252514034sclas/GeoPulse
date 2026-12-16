@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feature/latest-project-updates'
   pull_request:
     branches:
       - main
@@ -31,14 +32,14 @@ jobs:
 
       - name: Set up JDK 17 for Android Build
         if: matrix.language == 'java-kotlin'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
           cache: 'gradle'
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
 
@@ -49,7 +50,7 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
 
@@ -113,28 +114,33 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: Start Ephemeral Staging API for ZAP Baseline
+      - name: Start Staging API & Run OWASP ZAP Baseline Container
         run: |
+          mkdir -p qa/reports
           pip install -r backend/requirements.txt
           ZAP_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
           export DATABASE_URL="sqlite:////tmp/geopulse_zap_ci.db"
           export SECRET_KEY="$ZAP_SECRET"
           export PYTHONPATH="$PWD/backend"
           python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-level warning &
+          UVICORN_PID=$!
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
               break
             fi
             sleep 1
           done
-
-      - name: Run OWASP ZAP Baseline Against Staging API
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: 'http://127.0.0.1:8000/openapi.json'
-          rules_file_name: 'qa/security/zap-rules.tsv'
-          cmd_options: '-a -I'
-          allow_issue_writing: false
+          docker run --rm --net=host --user "$(id -u):$(id -g)" \
+            -v "$PWD:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:8000/openapi.json \
+            -c qa/security/zap-rules.tsv -a -I \
+            -r qa/reports/zap_api_report.html \
+            -J qa/reports/zap_api_report.json \
+            -w qa/reports/zap_api_report.md
+          ZAP_EXIT=$?
+          kill $UVICORN_PID 2>/dev/null || true
+          exit $ZAP_EXIT
 
       - name: Upload OWASP ZAP Reports
         if: always()
@@ -142,8 +148,8 @@ jobs:
         with:
           name: owasp-zap-api-report
           path: |
-            report_html.html
-            report_md.md
-            report_json.json
+            qa/reports/zap_api_report.html
+            qa/reports/zap_api_report.json
+            qa/reports/zap_api_report.md
           if-no-files-found: ignore
           retention-days: 30

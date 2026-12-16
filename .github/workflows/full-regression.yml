@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feature/latest-project-updates'
   pull_request:
     branches:
       - main
@@ -28,7 +29,7 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
