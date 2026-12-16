@@ -64,6 +64,33 @@ def _load_metrics() -> Dict[str, Any]:
     }
 
 
+def _classify_testing_category(
+    platform: str, module: str, raw_category: str, tool: str, exec_status: str
+) -> str:
+    """Map every case cleanly into explicit Appium, Selenium, Vulnerability, or tool/discipline groups."""
+    if exec_status == "Not Executed (Manual)":
+        return "Manual Compatibility"
+    if (
+        raw_category == "Security"
+        or module.startswith("Vulnerability")
+        or tool == "Bandit + Code Inspection"
+        or ("privacy" in module.lower())
+        or ("DEF-QA-02" in module)
+    ):
+        return "Vulnerability"
+    if tool in ("Appium", "Appium + ADB Logcat"):
+        return "Appium"
+    if tool in ("Selenium", "Selenium + k6 Web") or (platform == "Web" and module == "CI Automation"):
+        return "Selenium"
+    if tool in ("k6", "Python Unittest + k6"):
+        return "k6 Performance & Load"
+    if tool == "Vitest":
+        return "Vitest"
+    if tool in ("Gradle JUnit", "Gradle Build", "Android Lint", "GitHub Actions Emulator", "Git Verification", "Gradle JUnit + Pytest"):
+        return "Gradle Unit / Instrumentation"
+    return "Pytest / API Testing"
+
+
 def build_300_cases(m: Dict[str, Any]) -> List[Dict[str, str]]:
     cases: List[Dict[str, str]] = []
 
@@ -94,12 +121,15 @@ def build_300_cases(m: Dict[str, Any]) -> List[Dict[str, str]]:
         remarks: str = "",
     ) -> None:
         idx = len(cases) + 1
+        resolved_category = _classify_testing_category(platform, module, category, tool, exec_status)
+        if module in ("Satellite Raster",) and defect_id == "DEF-QA-02":
+            resolved_category = "Vulnerability"
         cases.append(
             {
                 "Test Case ID": f"GP-{idx:03d}",
                 "Platform (Android/Web/Backend/Shared)": platform,
                 "Module": module,
-                "Testing Category": category,
+                "Testing Category": resolved_category,
                 "Test Scenario": scenario,
                 "Preconditions": pre,
                 "Test Steps": steps,
@@ -443,7 +473,7 @@ def build_300_cases(m: Dict[str, Any]) -> List[Dict[str, str]]:
         ("Web", "Build", "Static Quality", "Vite production bundle splits vendor-maplibre, vendor-charts & vendor-react chunks", "Node 22 + Vite 6", "1. Run npm run build", "dist/assets/*", "Production build succeeds cleanly (<7s)", "High", "Vite Build", "Automated", "Pass", "Built dist/ in 6.30s cleanly", "web/.github/workflows/ci.yml", "", "-"),
         ("Web", "Loading State", "Functional", "Dashboard and Advisory display clean skeleton/loading indicators while queries resolve", "Vitest async query mock", "1. Render page during pending React Query state", "Pending promise", "Graceful loading placeholder rendered cleanly", "Medium", "Vitest", "Automated", "Pass", "Passed inside GeoPulseWeb.test.tsx", "web/qa/reports/vitest_web_junit.xml", "", "-"),
         ("Web", "Routing", "Negative", "Unknown route path redirects cleanly without blank 404 crash", "Logged in Web session", "1. Visit /non-existent-route", "Arbitrary URL", "Redirects cleanly to /dashboard or /login", "Medium", "Vitest", "Automated", "Pass", "Fallback catch-all route verified", "web/qa/reports/vitest_web_junit.xml", "", "-"),
-        ("Web", "Security", "Security", "Zero dangerouslySetInnerHTML, innerHTML assignment or eval() sinks in React src", "Static regex scan", "1. Scan all *.ts/*.tsx files in web/src/", "All Web source files", "Zero unsafe DOM XSS sink patterns detected", "Critical", "Python Static Check", "Automated", "Pass", "0 unsafe DOM sinks detected across web/src", "qa/reports/security_summary.json", "", "-"),
+        ("Web", "Vulnerability", "Vulnerability", "Zero dangerouslySetInnerHTML, innerHTML assignment or eval() sinks in React src", "Static regex scan", "1. Scan all *.ts/*.tsx files in web/src/", "All Web source files", "Zero unsafe DOM XSS sink patterns detected", "Critical", "Python Static Check", "Automated", "Pass", "0 unsafe DOM sinks detected across web/src", "qa/reports/security_summary.json", "", "-"),
         ("Web", "Compatibility", "Compatibility", "Manual cross-browser visual verification in Mozilla Firefox (latest)", "Desktop Firefox", "1. Log in and verify MapLibre GL + Recharts on Firefox", "Firefox Desktop", "Identical layout, map polygons, and charts without WebGL issues", "Medium", "Manual Web QA", "Manual", "Not Executed (Manual)", "Firefox desktop check not yet run locally", "None (Manual Pending)", "", "-"),
         ("Web", "Compatibility", "Compatibility", "Manual cross-browser visual verification in Apple Safari / WebKit", "macOS / iOS Safari", "1. Verify date picker, flex gaps, and mobile bottom bar in Safari", "WebKit browser", "No CSS flex overflow or date input regression", "Medium", "Manual Web QA", "Manual", "Not Executed (Manual)", "macOS/iOS Safari hardware unavailable on Windows", "None (Manual Pending)", "", "-"),
         ("Web", "CI Automation", "Integration", "GeoPulse-Web selenium-e2e.yml workflow stages backend + Vite preview cleanly", "GitHub Actions CI", "1. Execute web/.github/workflows/selenium-e2e.yml on GitHub runner", "Valid YAML workflow", "Checks out GeoPulse backend, runs Vite preview & Selenium", "High", "GitHub Actions CI", "Automated", "Pass", "GeoPulse-Web selenium-e2e.yml #4 succeeded (1m 54s); uploaded web-selenium-e2e-reports (8.79 KB)", "https://github.com/252514034sclas/GeoPulse-Web/actions/runs/49714607979", "", "Run on 205c7e3 (GeoPulse-Web main)"),
@@ -454,29 +484,29 @@ def build_300_cases(m: Dict[str, Any]) -> List[Dict[str, str]]:
         add(*s)
 
     # =========================================================================
-    # 10. SECURITY, VULNERABILITY & AUTHORIZATION (20 cases: GP-266..GP-285)
+    # 10. VULNERABILITY, SECURITY & AUTHORIZATION (20 cases: GP-266..GP-285)
     # =========================================================================
     sec_specs: List[Tuple[str, ...]] = [
-        ("Backend", "Security - IDOR", "Security", "Cross-tenant IDOR blocked on /fields/{id}, /satellite/health/{id}, /yield/{id} & /agronomist/{id}", "Farmers A & B created", "1. Farmer B requests Farmer A's field across 5 resource endpoints", "Farmer A field_id + Farmer B token", "All 5 cross-tenant reads/edits return 403/404", "Critical", "Pytest", "Automated", "Pass", "100% cross-tenant requests denied cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - Injection", "Security", "SQL injection strings in login email, search & query params never crash or bypass auth", "Pytest SQLi matrix", "1. Send `' OR '1'='1` and `; DROP TABLE fields;--` across login & market", "SQLi test vectors", "Returns 401/422 or safe empty result; tables remain intact", "Critical", "Pytest", "Automated", "Pass", "Verified ORM parameterization blocks SQLi cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - XSS", "Security", "XSS script payload in farm_name/task title never triggers server HTML execution", "Pytest XSS check", "1. Store `<script>alert(1)</script>` via JSON API\n2. Inspect JSON Content-Type", "XSS payload", "Stored as plain string under application/json + React escapes output", "High", "Pytest", "Automated", "Pass", "Verified safe JSON encoding & React auto-escaping", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - Headers", "Security", "Every API response sets nosniff, X-Frame-Options: DENY, Referrer-Policy & Permissions-Policy", "Middleware active", "1. Inspect GET /health headers", "Security headers check", "All 4 defensive headers present on response", "High", "Pytest", "Automated", "Pass", "Confirmed all 4 HTTP security headers", "qa/reports/pytest_api_junit.xml", "DEF-QA-01", "Added add_security_headers in main.py"),
-        ("Backend", "Security - CORS", "Security", "CORS blocks arbitrary untrusted Origin from receiving Allow-Origin header", "Middleware active", "1. Send OPTIONS preflight with Origin: https://evil-attacker.example", "Untrusted Origin", "Response omits evil-attacker in Access-Control-Allow-Origin", "Critical", "Pytest", "Automated", "Pass", "Blocked arbitrary CORS origin cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - SAST", "Security", "Bandit Python SAST scan reports 0 MEDIUM or HIGH severity findings across backend/", "Bandit 1.9.4", "1. Run bandit -r backend/ -ll", "All backend modules", "Zero MEDIUM/HIGH security findings", "Critical", "Bandit", "Automated", "Pass", "0 >=MEDIUM findings in qa/reports/bandit_report.json", "qa/reports/security_summary.json", "", "-"),
-        ("Backend", "Security - Deps", "Security", "pip-audit reports 0 known CVEs across pinned backend/requirements.txt dependencies", "pip-audit 2.10.1", "1. Run pip-audit -r backend/requirements.txt", "Python dependency lock", "Zero known vulnerable packages found", "Critical", "pip-audit", "Automated", "Pass", "0 vulnerabilities found in pip_audit_report.json", "qa/reports/security_summary.json", "", "-"),
-        ("Web", "Security - Deps", "Security", "npm audit --omit=dev reports 0 production vulnerabilities across 368 npm packages", "npm 11.21.3", "1. Run npm audit --omit=dev --json in web/", "web/package-lock.json", "Zero critical/high/moderate/low vulnerabilities", "Critical", "npm audit", "Automated", "Pass", "0 vulnerabilities across 368 production packages", "web/qa/reports/npm_audit_report.json", "", "-"),
-        ("Shared", "Security - Secrets", "Security", "detect-secrets scan across all 410 tracked files finds 0 actionable committed secrets", "detect-secrets 1.5.0", "1. Scan all tracked Git files across GeoPulse & GeoPulse-Web", "410 tracked files", "0 actionable secrets; only reviewed public client IDs/docs markers", "Critical", "detect-secrets", "Automated", "Pass", f"{sec_files} files scanned; 0 actionable secrets", "qa/reports/detect_secrets_report.json", "", "-"),
-        ("Android", "Security - Manifest", "Security", "AndroidManifest sets allowBackup=false, release cleartext=false, only .MainActivity exported", "Manifest & network XML", "1. Parse AndroidManifest.xml and release network_security_config.xml", "Android app config", "allowBackup=false, release cleartext=false, single .MainActivity exported", "Critical", "Python Security Hygiene", "Automated", "Pass", "All 3 Android manifest hygiene assertions passed", "qa/reports/security_summary.json", "", "-"),
-        ("Shared", "Security - CodeQL", "Security", "GitHub CodeQL SAST analyzes Python, Java/Kotlin, and JavaScript/TypeScript on CI", "security-scan.yml workflows", "1. Execute CodeQL matrix workflows across GeoPulse & GeoPulse-Web", "python, java-kotlin, js-ts", "All 3 CodeQL SAST jobs succeed with SARIF upload", "High", "GitHub CodeQL", "Automated", "Pass", "CodeQL python (1m 14s), java-kotlin (2m 30s) & js-ts all succeeded cleanly in CI", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "Web CodeQL also passed in run 49714608166"),
-        ("Backend", "Security - DAST", "Security", "OWASP ZAP baseline scans staged FastAPI OpenAPI endpoints with tuned zap-rules.tsv", "security-scan.yml + zap-rules.tsv", "1. Start ephemeral staging API\n2. Run zaproxy/zaproxy:stable baseline scan", "http://127.0.0.1:8000/openapi.json", "Baseline scan completes with 0 High alerts against staging", "High", "OWASP ZAP Baseline", "Automated", "Pass", "security-scan.yml #4 OWASP ZAP API Scan succeeded (1m 38s); artifact owasp-zap-api-report (23.9 KB)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "Never scans external/prod servers"),
-        ("Web", "Security - DAST", "Security", "OWASP ZAP baseline scans built GeoPulse-Web Vite preview with web/qa/zap-rules.tsv", "web security-scan.yml", "1. Serve Vite preview\n2. Run zaproxy/zaproxy:stable baseline scan", "http://127.0.0.1:4173/", "Web baseline scan completes cleanly without High alerts", "High", "OWASP ZAP Baseline", "Automated", "Pass", "GeoPulse-Web security-scan.yml #4 OWASP ZAP Web Scan succeeded; artifact owasp-zap-web-report (25.1 KB)", "https://github.com/252514034sclas/GeoPulse-Web/actions/runs/49714608166", "", "Run on 205c7e3 (GeoPulse-Web main)"),
-        ("Android", "Security - MobSF", "Security", "MobSF static security analyzer (mobsfscan) inspects Android Kotlin/Java sources in CI", "security-scan.yml", "1. Run mobsfscan --json -o qa/reports/mobsf_scan_report.json app/src/main", "Android app sources", "Generates structured JSON security assessment artifact cleanly", "High", "MobSF (mobsfscan)", "Automated", "Pass", "security-scan.yml #4 Bandit + Secrets + Manifest + MobSF job succeeded (1m 31s; bundle 5.53 KB)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "-"),
-        ("Android", "Security - Deps", "Security", "Gradle dependency snapshot generated and scanned via Trivy CVE scan in dependency-scan.yml", "dependency-scan.yml", "1. Run dependency-submission@v4 (generate-and-upload)\n2. Run Trivy CRITICAL CVE scan", "app/build.gradle.kts + backend", "Snapshot artifact generated and 0 unignored CRITICAL CVEs reported", "Medium", "Gradle + Trivy", "Automated", "Pass", "dependency-scan.yml #4 succeeded (1m 28s): Gradle snapshot (11.6 KB) + Trivy report (605 B)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161624", "", "Uses generate-and-upload while GitHub Dependency Graph API is disabled"),
-        ("Backend", "Security - Auth", "Security", "CSRF exposure review confirms Authorization: Bearer header immunity (non-cookie session)", "Auth architecture", "1. Verify neither Web nor Android relies on ambient auth cookies", "Bearer header auth", "Immune to cross-site cookie CSRF; no session cookies set", "Medium", "Pytest", "Automated", "Pass", "Bearer header auth & no ambient session cookies verified", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - Error Handling", "Security", "Unhandled route/param faults never expose Python tracebacks to API clients", "FastAPI exception handling", "1. Send malformed JSON body / invalid query types", "Invalid JSON payload", "Returns structured 422/400 JSON without stack trace", "High", "Pytest", "Automated", "Pass", "Verified clean JSON error structures", "qa/reports/pytest_api_junit.xml", "", "-"),
-        ("Backend", "Security - Secrets", "Security", "API responses never echo raw SECRET_KEY, DB passwords or service credentials", "Response inspection", "1. Inspect /health, /ml/registry, /fcm/status payloads", "Public & authed endpoints", "Zero secrets, keys or raw DB connection URLs serialized", "Critical", "Pytest", "Automated", "Pass", "Clean sanitized diagnostics verified", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - IDOR", "Security", "Cross-tenant IDOR blocked on /fields/{id}, /satellite/health/{id}, /yield/{id} & /agronomist/{id}", "Farmers A & B created", "1. Farmer B requests Farmer A's field across 5 resource endpoints", "Farmer A field_id + Farmer B token", "All 5 cross-tenant reads/edits return 403/404", "Critical", "Pytest", "Automated", "Pass", "100% cross-tenant requests denied cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - Injection", "Security", "SQL injection strings in login email, search & query params never crash or bypass auth", "Pytest SQLi matrix", "1. Send `' OR '1'='1` and `; DROP TABLE fields;--` across login & market", "SQLi test vectors", "Returns 401/422 or safe empty result; tables remain intact", "Critical", "Pytest", "Automated", "Pass", "Verified ORM parameterization blocks SQLi cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - XSS", "Security", "XSS script payload in farm_name/task title never triggers server HTML execution", "Pytest XSS check", "1. Store `<script>alert(1)</script>` via JSON API\n2. Inspect JSON Content-Type", "XSS payload", "Stored as plain string under application/json + React escapes output", "High", "Pytest", "Automated", "Pass", "Verified safe JSON encoding & React auto-escaping", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - Headers", "Security", "Every API response sets nosniff, X-Frame-Options: DENY, Referrer-Policy & Permissions-Policy", "Middleware active", "1. Inspect GET /health headers", "Security headers check", "All 4 defensive headers present on response", "High", "Pytest", "Automated", "Pass", "Confirmed all 4 HTTP security headers", "qa/reports/pytest_api_junit.xml", "DEF-QA-01", "Added add_security_headers in main.py"),
+        ("Backend", "Vulnerability - CORS", "Security", "CORS blocks arbitrary untrusted Origin from receiving Allow-Origin header", "Middleware active", "1. Send OPTIONS preflight with Origin: https://evil-attacker.example", "Untrusted Origin", "Response omits evil-attacker in Access-Control-Allow-Origin", "Critical", "Pytest", "Automated", "Pass", "Blocked arbitrary CORS origin cleanly", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - SAST", "Security", "Bandit Python SAST scan reports 0 MEDIUM or HIGH severity findings across backend/", "Bandit 1.9.4", "1. Run bandit -r backend/ -ll", "All backend modules", "Zero MEDIUM/HIGH security findings", "Critical", "Bandit", "Automated", "Pass", "0 >=MEDIUM findings in qa/reports/bandit_report.json", "qa/reports/security_summary.json", "", "-"),
+        ("Backend", "Vulnerability - Deps", "Security", "pip-audit reports 0 known CVEs across pinned backend/requirements.txt dependencies", "pip-audit 2.10.1", "1. Run pip-audit -r backend/requirements.txt", "Python dependency lock", "Zero known vulnerable packages found", "Critical", "pip-audit", "Automated", "Pass", "0 vulnerabilities found in pip_audit_report.json", "qa/reports/security_summary.json", "", "-"),
+        ("Web", "Vulnerability - Deps", "Security", "npm audit --omit=dev reports 0 production vulnerabilities across 368 npm packages", "npm 11.21.3", "1. Run npm audit --omit=dev --json in web/", "web/package-lock.json", "Zero critical/high/moderate/low vulnerabilities", "Critical", "npm audit", "Automated", "Pass", "0 vulnerabilities across 368 production packages", "web/qa/reports/npm_audit_report.json", "", "-"),
+        ("Shared", "Vulnerability - Secrets", "Security", "detect-secrets scan across all 410 tracked files finds 0 actionable committed secrets", "detect-secrets 1.5.0", "1. Scan all tracked Git files across GeoPulse & GeoPulse-Web", "410 tracked files", "0 actionable secrets; only reviewed public client IDs/docs markers", "Critical", "detect-secrets", "Automated", "Pass", f"{sec_files} files scanned; 0 actionable secrets", "qa/reports/detect_secrets_report.json", "", "-"),
+        ("Android", "Vulnerability - Manifest", "Security", "AndroidManifest sets allowBackup=false, release cleartext=false, only .MainActivity exported", "Manifest & network XML", "1. Parse AndroidManifest.xml and release network_security_config.xml", "Android app config", "allowBackup=false, release cleartext=false, single .MainActivity exported", "Critical", "Python Security Hygiene", "Automated", "Pass", "All 3 Android manifest hygiene assertions passed", "qa/reports/security_summary.json", "", "-"),
+        ("Shared", "Vulnerability - CodeQL", "Security", "GitHub CodeQL SAST analyzes Python, Java/Kotlin, and JavaScript/TypeScript on CI", "security-scan.yml workflows", "1. Execute CodeQL matrix workflows across GeoPulse & GeoPulse-Web", "python, java-kotlin, js-ts", "All 3 CodeQL SAST jobs succeed with SARIF upload", "High", "GitHub CodeQL", "Automated", "Pass", "CodeQL python (1m 14s), java-kotlin (2m 30s) & js-ts all succeeded cleanly in CI", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "Web CodeQL also passed in run 49714608166"),
+        ("Backend", "Vulnerability - DAST", "Security", "OWASP ZAP baseline scans staged FastAPI OpenAPI endpoints with tuned zap-rules.tsv", "security-scan.yml + zap-rules.tsv", "1. Start ephemeral staging API\n2. Run zaproxy/zaproxy:stable baseline scan", "http://127.0.0.1:8000/openapi.json", "Baseline scan completes with 0 High alerts against staging", "High", "OWASP ZAP Baseline", "Automated", "Pass", "security-scan.yml #4 OWASP ZAP API Scan succeeded (1m 38s); artifact owasp-zap-api-report (23.9 KB)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "Never scans external/prod servers"),
+        ("Web", "Vulnerability - DAST", "Security", "OWASP ZAP baseline scans built GeoPulse-Web Vite preview with web/qa/zap-rules.tsv", "web security-scan.yml", "1. Serve Vite preview\n2. Run zaproxy/zaproxy:stable baseline scan", "http://127.0.0.1:4173/", "Web baseline scan completes cleanly without High alerts", "High", "OWASP ZAP Baseline", "Automated", "Pass", "GeoPulse-Web security-scan.yml #4 OWASP ZAP Web Scan succeeded; artifact owasp-zap-web-report (25.1 KB)", "https://github.com/252514034sclas/GeoPulse-Web/actions/runs/49714608166", "", "Run on 205c7e3 (GeoPulse-Web main)"),
+        ("Android", "Vulnerability - MobSF", "Security", "MobSF static security analyzer (mobsfscan) inspects Android Kotlin/Java sources in CI", "security-scan.yml", "1. Run mobsfscan --json -o qa/reports/mobsf_scan_report.json app/src/main", "Android app sources", "Generates structured JSON security assessment artifact cleanly", "High", "MobSF (mobsfscan)", "Automated", "Pass", "security-scan.yml #4 Bandit + Secrets + Manifest + MobSF job succeeded (1m 31s; bundle 5.53 KB)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161553", "", "-"),
+        ("Android", "Vulnerability - Deps", "Security", "Gradle dependency snapshot generated and scanned via Trivy CVE scan in dependency-scan.yml", "dependency-scan.yml", "1. Run dependency-submission@v4 (generate-and-upload)\n2. Run Trivy CRITICAL CVE scan", "app/build.gradle.kts + backend", "Snapshot artifact generated and 0 unignored CRITICAL CVEs reported", "Medium", "Gradle + Trivy", "Automated", "Pass", "dependency-scan.yml #4 succeeded (1m 28s): Gradle snapshot (11.6 KB) + Trivy report (605 B)", "https://github.com/252514034sclas/GeoPulse/actions/runs/49718161624", "", "Uses generate-and-upload while GitHub Dependency Graph API is disabled"),
+        ("Backend", "Vulnerability - Auth", "Security", "CSRF exposure review confirms Authorization: Bearer header immunity (non-cookie session)", "Auth architecture", "1. Verify neither Web nor Android relies on ambient auth cookies", "Bearer header auth", "Immune to cross-site cookie CSRF; no session cookies set", "Medium", "Pytest", "Automated", "Pass", "Bearer header auth & no ambient session cookies verified", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - Error Handling", "Security", "Unhandled route/param faults never expose Python tracebacks to API clients", "FastAPI exception handling", "1. Send malformed JSON body / invalid query types", "Invalid JSON payload", "Returns structured 422/400 JSON without stack trace", "High", "Pytest", "Automated", "Pass", "Verified clean JSON error structures", "qa/reports/pytest_api_junit.xml", "", "-"),
+        ("Backend", "Vulnerability - Secrets", "Security", "API responses never echo raw SECRET_KEY, DB passwords or service credentials", "Response inspection", "1. Inspect /health, /ml/registry, /fcm/status payloads", "Public & authed endpoints", "Zero secrets, keys or raw DB connection URLs serialized", "Critical", "Pytest", "Automated", "Pass", "Clean sanitized diagnostics verified", "qa/reports/pytest_api_junit.xml", "", "-"),
         ("Backend", "Database", "Database Integrity", "PostgreSQL advisory lock test skipped transparently on SQLite unit isolation", "SQLite test environment", "1. Run test_production_delivery_closure.py under SQLite", "SQLite vs PostgreSQL", "Reports honest Skip on SQLite-only run; enforces lock on PG", "Medium", "Python Unittest", "Automated", "Skipped", "1 skipped (PostgreSQL advisory lock test requires live PG)", "backend/test_production_delivery_closure.py", "", "Requires running PostgreSQL instance for PG lock verification"),
-        ("Shared", "Security - Release", "Security", "Manual verification that production/staging secrets remain strictly in GitHub Secrets & .env", "Repository audit", "1. Inspect .gitignore rules for .env, .jks, service account JSON", ".gitignore checks", "All sensitive key files remain untracked & gitignored", "Critical", "detect-secrets + Git", "Automated", "Pass", "Verified .env, .jks & firebase keys excluded from Git", "qa/reports/detect_secrets_report.json", "", "-"),
+        ("Shared", "Vulnerability - Release", "Security", "Audit verifies production and staging secrets remain strictly in GitHub Secrets & .env", "Repository audit", "1. Inspect .gitignore rules for .env, .jks, service account JSON", ".gitignore checks", "All sensitive key files remain untracked & gitignored", "Critical", "detect-secrets + Git", "Automated", "Pass", "Verified .env, .jks & firebase keys excluded from Git", "qa/reports/detect_secrets_report.json", "", "-"),
     ]
     for s in sec_specs:
         add(*s)
@@ -564,8 +594,19 @@ def write_workbook(cases: List[Dict[str, str]]) -> None:
         ("Executed - Passed", '=COUNTIF(\'Test Cases\'!M2:M301, "Pass")'),
         ("Executed - Failed", '=COUNTIF(\'Test Cases\'!M2:M301, "Fail")'),
         ("Executed - Skipped", '=COUNTIF(\'Test Cases\'!M2:M301, "Skipped")'),
-        ("Automated - CI Configured (Pending Run)", '=COUNTIF(\'Test Cases\'!M2:M301, "Not Run Locally (CI Configured)")'),
         ("Manual - Not Executed", '=COUNTIF(\'Test Cases\'!M2:M301, "Not Executed (Manual)")'),
+        ("", ""),
+        ("Testing Category Breakdown (Sums to 300)", "Count / Formula"),
+        ("Appium Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Appium")'),
+        ("Selenium Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Selenium")'),
+        ("Vulnerability Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Vulnerability")'),
+        ("Pytest / API Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Pytest / API Testing")'),
+        ("Gradle / Vitest Unit & Instrumentation Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Gradle Unit / Instrumentation")+COUNTIF(\'Test Cases\'!D2:D301, "Vitest")'),
+        ("k6 Performance & Load Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "k6 Performance & Load")'),
+        ("Manual Compatibility Cases", '=COUNTIF(\'Test Cases\'!D2:D301, "Manual Compatibility")'),
+        ("Category Sum Verification", "=SUM(B11:B17)"),
+        ("", ""),
+        ("Platform Breakdown", "Count / Formula"),
         ("Backend Cases", '=COUNTIF(\'Test Cases\'!B2:B301, "Backend")'),
         ("Web Cases", '=COUNTIF(\'Test Cases\'!B2:B301, "Web")'),
         ("Android Cases", '=COUNTIF(\'Test Cases\'!B2:B301, "Android")'),
@@ -573,6 +614,9 @@ def write_workbook(cases: List[Dict[str, str]]) -> None:
     ]
     for label, formula in summary_rows:
         summary.append([label, formula])
+    for bold_row in (10, 18, 20):
+        summary.cell(row=bold_row, column=1).font = Font(name="Calibri", size=11, bold=True)
+        summary.cell(row=bold_row, column=2).font = Font(name="Calibri", size=11, bold=True)
 
     summary.column_dimensions["A"].width = 46
     summary.column_dimensions["B"].width = 24
@@ -584,10 +628,23 @@ def main() -> int:
     cases = build_300_cases(metrics)
     write_workbook(cases)
     counts: Dict[str, int] = {}
+    categories: Dict[str, int] = {}
     for c in cases:
         st = c["Execution Status"]
+        cat = c["Testing Category"]
         counts[st] = counts.get(st, 0) + 1
-    print(json.dumps({"workbook": str(OUT_PATH.relative_to(ROOT)), "total_cases": len(cases), "status_breakdown": counts}, indent=2))
+        categories[cat] = categories.get(cat, 0) + 1
+    print(
+        json.dumps(
+            {
+                "workbook": str(OUT_PATH.relative_to(ROOT)),
+                "total_cases": len(cases),
+                "status_breakdown": counts,
+                "category_breakdown": categories,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 
