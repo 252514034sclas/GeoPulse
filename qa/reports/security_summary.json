@@ -11,7 +11,7 @@
   },
   "detect_secrets": {
     "exit_code": 0,
-    "files_scanned": 456,
+    "files_scanned": 457,
     "actionable_secret_findings_count": 0,
     "reviewed_benign_count": 24,
     "report": "qa\\reports\\detect_secrets_report.json"

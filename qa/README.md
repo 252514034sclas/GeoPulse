@@ -126,10 +126,10 @@ $env:GEOPULSE_APK_PATH = "$PWD\app\build\outputs\apk\debug\app-debug.apk"
 ```
 
 In GitHub Actions (`.github/workflows/security-scan.yml` and `web/.github/workflows/security-scan.yml`):
-- **GitHub CodeQL:** `python`, `java-kotlin`, `javascript-typescript`
-- **OWASP ZAP Baseline:** `zaproxy/action-baseline@v0.12.0` (`qa/security/zap-rules.tsv`, `web/qa/zap-rules.tsv`) against staged local servers (never against live production or third-party providers)
+- **GitHub CodeQL:** `python`, `java-kotlin`, `javascript-typescript` (`github/codeql-action@v4`)
+- **OWASP ZAP Baseline:** `ghcr.io/zaproxy/zaproxy:stable` (`qa/security/zap-rules.tsv`, `web/qa/zap-rules.tsv`) against staged local servers (never against live production or third-party providers)
 - **MobSF Android Analysis:** `mobsfscan` static analyzer inside CI (`qa/reports/mobsf_scan_report.json`)
-- **Dependency Vulnerability Scanning:** `pip-audit`, `npm audit --omit=dev`, `gradle/actions/dependency-submission@v4`
+- **Dependency Vulnerability Scanning:** `pip-audit`, `npm audit --omit-dev`, `gradle/actions/dependency-submission@v4` (`generate-and-upload`), and `ghcr.io/aquasecurity/trivy:latest` filesystem CVE scan
 
 ---
 
