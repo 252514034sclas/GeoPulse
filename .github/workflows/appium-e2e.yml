@@ -71,20 +71,31 @@ jobs:
             export DATABASE_URL="sqlite:////tmp/geopulse_ci_appium.db"
             export SECRET_KEY="$STAGE_SECRET"
             export PYTHONPATH="$PWD/backend"
-            python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-level warning &
+            nohup python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-level warning >/tmp/uvicorn_appium.log 2>&1 </dev/null &
             UVICORN_PID=$!
             adb reverse tcp:8000 tcp:8000
-            APPIUM_HOME="$PWD/qa/appium/.appium" "$PWD/qa/appium/node_modules/.bin/appium" --port 4723 --relaxed-security &
+            nohup env APPIUM_HOME="$PWD/qa/appium/.appium" "$PWD/qa/appium/node_modules/.bin/appium" --port 4723 --relaxed-security >/tmp/appium_server.log 2>&1 </dev/null &
             APPIUM_PID=$!
-            for i in $(seq 1 40); do
+            cleanup() {
+              kill -TERM $APPIUM_PID $UVICORN_PID 2>/dev/null || true
+              pkill -f "appium" 2>/dev/null || true
+              pkill -f "uvicorn main:app" 2>/dev/null || true
+            }
+            trap cleanup EXIT
+            for i in $(seq 1 45); do
               if curl -fsS http://127.0.0.1:8000/health >/dev/null && curl -fsS http://127.0.0.1:4723/status >/dev/null; then
                 break
               fi
               sleep 1
             done
-            GEOPULSE_APK_PATH="$PWD/app/build/outputs/apk/debug/app-debug.apk" python -m pytest qa/appium/test_android_e2e.py --junitxml=qa/reports/appium_android_junit.xml --html=qa/reports/appium_android_report.html --self-contained-html -v
+            curl -fsS http://127.0.0.1:8000/health
+            curl -fsS http://127.0.0.1:4723/status
+            GEOPULSE_APK_PATH="$PWD/app/build/outputs/apk/debug/app-debug.apk" timeout 300s python -m pytest qa/appium/test_android_e2e.py --junitxml=qa/reports/appium_android_junit.xml --html=qa/reports/appium_android_report.html --self-contained-html -v
             TEST_STATUS=$?
-            kill $APPIUM_PID $UVICORN_PID 2>/dev/null || true
+            if [ $TEST_STATUS -ne 0 ]; then
+              echo "=== UVICORN LOG ===" && tail -n 50 /tmp/uvicorn_appium.log || true
+              echo "=== APPIUM LOG ===" && tail -n 50 /tmp/appium_server.log || true
+            fi
             exit $TEST_STATUS
 
       - name: Upload Appium Android E2E Reports
@@ -95,4 +106,5 @@ jobs:
           path: |
             qa/reports/appium_android_junit.xml
             qa/reports/appium_android_report.html
+          if-no-files-found: ignore
           retention-days: 14

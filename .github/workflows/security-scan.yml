@@ -116,7 +116,9 @@ jobs:
 
       - name: Start Staging API & Run OWASP ZAP Baseline Container
         run: |
-          mkdir -p qa/reports
+          mkdir -p qa/reports zap-wrk
+          cp qa/security/zap-rules.tsv zap-wrk/zap-rules.tsv
+          chmod -R 777 zap-wrk
           pip install -r backend/requirements.txt
           ZAP_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
           export DATABASE_URL="sqlite:////tmp/geopulse_zap_ci.db"
@@ -130,15 +132,16 @@ jobs:
             fi
             sleep 1
           done
-          docker run --rm --net=host --user "$(id -u):$(id -g)" \
-            -v "$PWD:/zap/wrk:rw" \
+          docker run --rm --net=host \
+            -v "$PWD/zap-wrk:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t http://127.0.0.1:8000/openapi.json \
-            -c qa/security/zap-rules.tsv -a -I \
-            -r qa/reports/zap_api_report.html \
-            -J qa/reports/zap_api_report.json \
-            -w qa/reports/zap_api_report.md
+            zap-baseline.py -t http://127.0.0.1:8000/docs \
+            -c zap-rules.tsv -a -I \
+            -r zap_api_report.html \
+            -J zap_api_report.json \
+            -w zap_api_report.md
           ZAP_EXIT=$?
+          cp zap-wrk/zap_api_report.* qa/reports/ 2>/dev/null || true
           kill $UVICORN_PID 2>/dev/null || true
           exit $ZAP_EXIT
 

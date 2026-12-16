@@ -49,6 +49,8 @@ def appium_session():
     opts.no_reset = False
     opts.auto_grant_permissions = True
     opts.new_command_timeout = 180
+    opts.set_capability("appium:uiautomator2ServerInstallTimeout", 60000)
+    opts.set_capability("appium:adbExecTimeout", 60000)
     if APK_PATH and os.path.exists(APK_PATH):
         opts.app = APK_PATH
         opts.set_capability("appium:enforceAppInstall", True)
