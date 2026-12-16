@@ -41,7 +41,7 @@ jobs:
           retention-days: 30
 
   gradle-dependency-audit:
-    name: Android Gradle Dependency & Trivy CVE Scan
+    name: Android Gradle Dependency Snapshot & Trivy CVE Scan
     runs-on: ubuntu-latest
 
     steps:
@@ -55,11 +55,15 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
-      - name: Resolve Android Dependency Tree
+      - name: Grant Execute Permission to Gradlew
         run: |
           mkdir -p qa/reports
           chmod +x gradlew
-          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > qa/reports/android_dependencies.txt
+
+      - name: Generate Gradle Dependency Graph Snapshot Artifact
+        uses: gradle/actions/dependency-submission@v4
+        with:
+          dependency-graph: generate-and-upload
 
       - name: Scan Python & Gradle Filesystems for Known CVEs via Trivy
         run: |
@@ -67,21 +71,19 @@ jobs:
             --scanners vuln \
             --format json \
             --output /src/qa/reports/trivy_dependency_report.json \
-            /src/backend/requirements.txt /src/app
+            /src/backend/requirements.txt /src/app /src/gradle
           docker run --rm -v "$PWD:/src:ro" ghcr.io/aquasecurity/trivy:latest fs \
             --scanners vuln \
             --severity CRITICAL \
             --ignore-unfixed \
             --exit-code 1 \
-            /src/backend/requirements.txt /src/app
+            /src/backend/requirements.txt /src/app /src/gradle
 
-      - name: Upload Android & Trivy Dependency Reports
+      - name: Upload Trivy Vulnerability Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-dependency-audit-report
-          path: |
-            qa/reports/android_dependencies.txt
-            qa/reports/trivy_dependency_report.json
+          name: trivy-dependency-audit-report
+          path: qa/reports/trivy_dependency_report.json
           if-no-files-found: ignore
           retention-days: 30

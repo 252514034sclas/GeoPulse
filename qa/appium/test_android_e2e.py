@@ -148,7 +148,8 @@ def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> No
     _tap_text(driver, "Acres")
 
     # Confirm zero Android FATAL EXCEPTION during run if adb reachable
-    adb = os.path.join(os.getenv("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe")
-    if os.path.exists(adb):
+    import shutil
+    adb = shutil.which("adb") or os.path.join(os.getenv("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe")
+    if adb and os.path.exists(adb):
         out = subprocess.check_output([adb, "logcat", "-d", "-t", "120"], text=True, errors="ignore")
         assert "FATAL EXCEPTION" not in out or ANDROID_PKG not in out
