@@ -201,8 +201,9 @@ class LandValidationService:
 
         elements: Optional[List[Dict[str, Any]]] = None
         osm_timestamp: Optional[str] = None
+        used_mirror: str = "OpenStreetMap Overpass API"
 
-        def _query_mirror(mirror_url: str) -> Optional[Tuple[List[Dict[str, Any]], Optional[str]]]:
+        def _query_mirror(mirror_url: str) -> Optional[Tuple[List[Dict[str, Any]], Optional[str], str]]:
             try:
                 with httpx.Client(
                     timeout=3.0,
@@ -213,7 +214,7 @@ class LandValidationService:
                         data = resp.json()
                         if "elements" in data:
                             ts = (data.get("osm3s") or {}).get("timestamp_osm_base")
-                            return data.get("elements", []), ts
+                            return data.get("elements", []), ts, mirror_url
             except Exception as exc:
                 logger.debug("Overpass mirror %s unavailable: %s", mirror_url, exc)
             return None
@@ -223,9 +224,9 @@ class LandValidationService:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(OVERPASS_MIRRORS)) as mirror_pool:
             futures = [mirror_pool.submit(_query_mirror, m) for m in OVERPASS_MIRRORS]
             for fut in concurrent.futures.as_completed(futures):
-                res_pair = fut.result()
-                if res_pair is not None:
-                    elements, osm_timestamp = res_pair
+                res_tuple = fut.result()
+                if res_tuple is not None:
+                    elements, osm_timestamp, used_mirror = res_tuple
                     break
 
         if elements is None:

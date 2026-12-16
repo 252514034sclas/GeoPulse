@@ -1,0 +1,7 @@
+pytest>=8.3.0
+pytest-html>=4.1.0
+bandit>=1.8.0
+pip-audit>=2.7.0
+detect-secrets>=1.5.0
+selenium>=4.27.0
+Appium-Python-Client>=4.0.0

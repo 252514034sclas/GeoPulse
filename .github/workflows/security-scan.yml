@@ -1,0 +1,149 @@
+name: GeoPulse Security & Vulnerability Scan
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '30 2 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  codeql:
+    name: CodeQL SAST (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ['python', 'java-kotlin']
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17 for Android Build
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Build Android Kotlin Sources for CodeQL
+        if: matrix.language == 'java-kotlin'
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  sast-secrets-and-mobsf:
+    name: Bandit SAST, Detect-Secrets, Manifest & MobSF Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Security Tooling
+        run: |
+          pip install -r backend/requirements.txt -r backend/requirements-qa.txt
+
+      - name: Run Bandit SAST, Detect-Secrets & Manifest Hygiene
+        run: |
+          mkdir -p qa/reports
+          python qa/security/run_security_scans.py
+
+      - name: Run MobSF Static Android Analyzer (Isolated Venv)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/mobsf-venv
+          /tmp/mobsf-venv/bin/pip install --upgrade pip mobsfscan
+          /tmp/mobsf-venv/bin/mobsfscan --json -o qa/reports/mobsf_scan_report.json app/src/main || true
+
+      - name: Upload Static Security Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geopulse-security-reports
+          path: |
+            qa/reports/security_summary.json
+            qa/reports/bandit_report.json
+            qa/reports/detect_secrets_report.json
+            qa/reports/pip_audit_report.json
+            qa/reports/mobsf_scan_report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  owasp-zap-baseline:
+    name: OWASP ZAP Baseline API Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Start Ephemeral Staging API for ZAP Baseline
+        run: |
+          pip install -r backend/requirements.txt
+          ZAP_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
+          export DATABASE_URL="sqlite:////tmp/geopulse_zap_ci.db"
+          export SECRET_KEY="$ZAP_SECRET"
+          export PYTHONPATH="$PWD/backend"
+          python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-level warning &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Run OWASP ZAP Baseline Against Staging API
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: 'http://127.0.0.1:8000/openapi.json'
+          rules_file_name: 'qa/security/zap-rules.tsv'
+          cmd_options: '-a -I'
+          allow_issue_writing: false
+
+      - name: Upload OWASP ZAP Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-zap-api-report
+          path: |
+            report_html.html
+            report_md.md
+            report_json.json
+          if-no-files-found: ignore
+          retention-days: 30

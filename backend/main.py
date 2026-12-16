@@ -140,6 +140,19 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach defensive HTTP security headers on all API responses."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.path.startswith("/api/v1/auth/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 def require_admin_or_internal(request: Request) -> str:
     """
     Authorize internal/admin-only operational endpoints.
@@ -1928,13 +1941,12 @@ def get_live_open_meteo_weather(
 def get_isro_bhoonidhi_status(
     lat: Optional[float] = Query(None, description="GPS latitude"),
     lon: Optional[float] = Query(None, description="GPS longitude"),
-    db: Session = Depends(get_db)
 ):
-    """ISRO Bhoonidhi / Bhuvan configuration status and EOS-04 SAR soil moisture retrieval for user's location."""
+    """ISRO Bhoonidhi / Bhuvan configuration status and EOS-04 SAR soil moisture retrieval for given coordinates."""
     if lat is None or lon is None:
-        first_field = db.query(models.FieldModel).first()
-        lat = first_field.latitude if first_field else 13.0827
-        lon = first_field.longitude if first_field else 80.2707
+        # Use documented regional reference coordinates; never read another farmer's parcel.
+        lat = 13.0827
+        lon = 80.2707
     adapter = IsroBhoonidhiAdapter()
     status_info = adapter.get_status()
     soil_sar = adapter.query_eos04_soil_moisture(lat, lon)
@@ -1948,13 +1960,12 @@ def get_isro_bhoonidhi_status(
 def get_nasa_power_agroclimate(
     lat: Optional[float] = Query(None, description="GPS latitude"),
     lon: Optional[float] = Query(None, description="GPS longitude"),
-    db: Session = Depends(get_db)
 ):
-    """NASA POWER agroclimatology solar radiation and growing degree days for user's location."""
+    """NASA POWER agroclimatology solar radiation and growing degree days for given coordinates."""
     if lat is None or lon is None:
-        first_field = db.query(models.FieldModel).first()
-        lat = first_field.latitude if first_field else 13.0827
-        lon = first_field.longitude if first_field else 80.2707
+        # Use documented regional reference coordinates; never read another farmer's parcel.
+        lat = 13.0827
+        lon = 80.2707
     return NasaPowerAdapter.get_agroclimatology(lat, lon)
 
 

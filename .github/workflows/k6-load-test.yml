@@ -1,0 +1,66 @@
+name: GeoPulse k6 Load & Performance Suite
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+
+jobs:
+  k6-api-and-auth-load:
+    name: k6 API & Auth Load Benchmark
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Set up k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Install Backend Dependencies & Start Staging API
+        run: |
+          mkdir -p qa/reports
+          pip install -r backend/requirements.txt requests
+          K6_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
+          export DATABASE_URL="sqlite:////tmp/geopulse_k6_ci.db"
+          export SECRET_KEY="$K6_SECRET"
+          export PYTHONPATH="$PWD/backend"
+          python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000 --log-level warning &
+          echo "UVICORN_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Run k6 API & Auth Staged Load Tests
+        run: |
+          k6 run --summary-export=qa/reports/k6_api_summary.json qa/k6/api_load_test.js
+          k6 run --summary-export=qa/reports/k6_auth_summary.json qa/k6/auth_load_test.js
+
+      - name: Stop Staging API
+        if: always()
+        run: kill $UVICORN_PID 2>/dev/null || true
+
+      - name: Upload k6 Load Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-api-load-reports
+          path: |
+            qa/reports/k6_api_summary.json
+            qa/reports/k6_auth_summary.json
+          retention-days: 30

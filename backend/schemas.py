@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 
@@ -68,13 +68,13 @@ class TokenData(BaseModel):
 # Field & Geospatial Schemas
 # -------------------------------------------------------------
 class FieldCreate(BaseModel):
-    name: str
-    crop_type: str = "Corn (Dent)"
+    name: str = Field(..., min_length=1, max_length=120)
+    crop_type: str = Field("Corn (Dent)", min_length=1, max_length=120)
     soil_type: Optional[str] = "Loam"
-    area_acres: float = 120.4
+    area_acres: float = Field(120.4, gt=0.0, le=50000.0)
     sowing_date: Optional[str] = "2026-04-15"
-    latitude: float = 37.7749
-    longitude: float = -122.4194
+    latitude: float = Field(37.7749, ge=-90.0, le=90.0)
+    longitude: float = Field(-122.4194, ge=-180.0, le=180.0)
     boundary: Optional[str] = None
 
 class FieldUpdate(BaseModel):
@@ -300,9 +300,9 @@ class AlertSchema(BaseModel):
 
 class AdvisoryTaskCreate(BaseModel):
     field_id: Optional[int] = None
-    task_type: str
-    title: str
-    description: str
+    task_type: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=255)
+    description: str = Field(..., min_length=1, max_length=2000)
     time_badge: Optional[str] = "Today"
     priority: Optional[str] = "High"
 
@@ -383,9 +383,9 @@ class FertilizerCalculateResponse(BaseModel):
 # -------------------------------------------------------------
 class FarmExpenseCreate(BaseModel):
     field_id: Optional[int] = None
-    category: str
-    amount: float
-    notes: Optional[str] = None
+    category: str = Field(..., min_length=1, max_length=100)
+    amount: float = Field(..., gt=0.0, le=100_000_000.0)
+    notes: Optional[str] = Field(None, max_length=500)
     expense_date: Optional[str] = None
 
 class FarmExpenseSchema(BaseModel):

@@ -1,0 +1,64 @@
+name: GeoPulse Dependency Vulnerability Scan
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  python-dependency-audit:
+    name: Python pip-audit Vulnerability Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Run pip-audit Against backend/requirements.txt
+        run: |
+          mkdir -p qa/reports
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt -f json -o qa/reports/pip_audit_report.json
+
+      - name: Upload pip-audit Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dependency-audit-report
+          path: qa/reports/pip_audit_report.json
+          retention-days: 30
+
+  gradle-dependency-graph:
+    name: Android Gradle Dependency Submission
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Grant Execute Permission to Gradlew
+        run: chmod +x gradlew
+
+      - name: Submit Gradle Dependencies to GitHub Advisory Graph
+        uses: gradle/actions/dependency-submission@v4

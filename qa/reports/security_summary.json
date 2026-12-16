@@ -1,0 +1,39 @@
+{
+  "bandit_sast": {
+    "exit_code": 0,
+    "medium_or_high_findings": 0,
+    "report": "qa\\reports\\bandit_report.json"
+  },
+  "pip_audit": {
+    "exit_code": 0,
+    "vulnerabilities_found": 0,
+    "report": "qa\\reports\\pip_audit_report.json"
+  },
+  "detect_secrets": {
+    "exit_code": 0,
+    "files_scanned": 456,
+    "actionable_secret_findings_count": 0,
+    "reviewed_benign_count": 24,
+    "report": "qa\\reports\\detect_secrets_report.json"
+  },
+  "npm_audit_web": {
+    "exit_code": 0,
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "report": "web\\qa\\reports\\npm_audit_report.json"
+  },
+  "android_manifest_hygiene": {
+    "allowBackup": "false",
+    "cleartextTrafficPermitted_release": "false",
+    "exported_activities": [
+      ".MainActivity"
+    ],
+    "passed": true
+  }
+}

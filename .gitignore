@@ -115,6 +115,12 @@ web/
 # ------------------------------------------------------------------------------
 backend/data/
 backend/raster_cache/
+# ------------------------------------------------------------------------------
+# 11. QA & Automation Runtime Caches
+# ------------------------------------------------------------------------------
+qa/appium/node_modules/
+qa/appium/.appium/
+qa/reports/screenshots/
 backend/.venv-ml/
 backend/ml/datasets/raw/
 backend/ml/datasets/processed/

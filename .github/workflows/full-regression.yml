@@ -1,0 +1,85 @@
+name: GeoPulse Full Regression Suite
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 1 * * 0'
+  workflow_dispatch:
+
+jobs:
+  full-regression:
+    name: Unified Backend, Android, Security & 300-Case Workbook Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11 & JDK 17
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Install Backend & QA Dependencies
+        run: |
+          pip install -r backend/requirements.txt -r backend/requirements-qa.txt
+
+      - name: Run Full Backend Unittest & Pytest Suites
+        env:
+          DATABASE_URL: sqlite:////tmp/geopulse_ci_full_regression.db
+          PYTHONHASHSEED: '0'
+        run: |
+          mkdir -p qa/reports
+          export SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+          cd backend
+          python -m unittest test_data_integrity_security.py test_unified_ai_intelligence.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py test_land_validation.py ml/tests/test_ml_suite.py
+          python -m pytest tests_pytest --junitxml=../qa/reports/pytest_api_junit.xml --html=../qa/reports/pytest_api_report.html --self-contained-html -v
+
+      - name: Run Android Unit Tests & Lint
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin lintDebug --no-daemon
+
+      - name: Run Security Scans (Bandit, pip-audit, detect-secrets, Manifest)
+        run: python qa/security/run_security_scans.py
+
+      - name: Validate 300-Test-Case Excel Workbook Integrity
+        run: |
+          python - <<'PY'
+          import openpyxl
+          wb = openpyxl.load_workbook("GeoPulse_300_Test_Cases.xlsx", data_only=True)
+          ws = wb["Test Cases"] if "Test Cases" in wb.sheetnames else wb.active
+          rows = list(ws.iter_rows(values_only=True))
+          headers = list(rows[0])
+          assert len(rows) - 1 == 300, f"Expected 300 rows, got {len(rows)-1}"
+          ids = [r[0] for r in rows[1:]]
+          assert len(set(ids)) == 300, "Duplicate Test Case IDs found"
+          assert ids[0] == "GP-001" and ids[-1] == "GP-300"
+          print(f"Verified GeoPulse_300_Test_Cases.xlsx: {len(ids)} unique rows, {len(headers)} columns")
+          PY
+
+      - name: Upload Consolidated QA Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geopulse-full-regression-bundle
+          path: |
+            GeoPulse_300_Test_Cases.xlsx
+            qa/reports/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+          retention-days: 30

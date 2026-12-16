@@ -1,0 +1,295 @@
+{
+    "metrics": {
+        "geopulse_api_errors": {
+            "fails": 336,
+            "passes": 0,
+            "value": 0
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 814.0360400000001,
+            "p(95)": 857.787245,
+            "avg": 110.03271481069032,
+            "min": 0.5167,
+            "med": 3.5346,
+            "max": 1537.7832
+        },
+        "geopulse_dashboard_ms": {
+            "min": 814.4608,
+            "med": 814.4608,
+            "max": 814.4608,
+            "p(90)": 814.4608,
+            "p(95)": 814.4608,
+            "avg": 814.4608,
+            "thresholds": {
+                "p(95)<1500": false
+            }
+        },
+        "http_req_sending": {
+            "avg": 0.003538418708240534,
+            "min": 0,
+            "med": 0,
+            "max": 0.6012,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_failed": {
+            "fails": 898,
+            "passes": 0,
+            "thresholds": {
+                "rate<0.02": false
+            },
+            "value": 0
+        },
+        "http_req_waiting": {
+            "avg": 109.54603574610245,
+            "min": 0.3145,
+            "med": 3.124,
+            "max": 1536.8027,
+            "p(90)": 813.7550600000001,
+            "p(95)": 857.32981
+        },
+        "geopulse_ml_registry_ms": {
+            "avg": 19.17737678571428,
+            "min": 12.0134,
+            "med": 15.9453,
+            "max": 99.3368,
+            "p(90)": 29.129820000000002,
+            "p(95)": 33.58758999999999,
+            "thresholds": {
+                "p(95)<1000": false
+            }
+        },
+        "http_reqs": {
+            "count": 898,
+            "rate": 43.03478072415814
+        },
+        "group_duration": {
+            "med": 19.9535,
+            "max": 1540.6294,
+            "p(90)": 873.4938500000001,
+            "p(95)": 897.8727,
+            "avg": 291.3871800595235,
+            "min": 10.0638
+        },
+        "geopulse_fields_ms": {
+            "p(90)": 5.679170000000001,
+            "p(95)": 6.5885,
+            "avg": 3.706934821428572,
+            "min": 2.0223,
+            "med": 3.1333,
+            "max": 17.9447,
+            "thresholds": {
+                "p(95)<1000": false
+            }
+        },
+        "iteration_duration": {
+            "avg": 1174.5449741071432,
+            "min": 726.1037,
+            "med": 1189.18285,
+            "max": 1867.5236,
+            "p(90)": 1278.77525,
+            "p(95)": 1362.6775199999995
+        },
+        "checks": {
+            "passes": 1010,
+            "fails": 0,
+            "value": 1
+        },
+        "vus": {
+            "value": 3,
+            "min": 0,
+            "max": 8
+        },
+        "http_req_blocked": {
+            "avg": 0.011061469933184855,
+            "min": 0,
+            "med": 0,
+            "max": 1.6716,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "iterations": {
+            "count": 112,
+            "rate": 5.367366860919501
+        },
+        "vus_max": {
+            "value": 8,
+            "min": 8,
+            "max": 8
+        },
+        "http_req_duration": {
+            "avg": 110.03271481069032,
+            "min": 0.5167,
+            "med": 3.5346,
+            "max": 1537.7832,
+            "p(90)": 814.0360400000001,
+            "p(95)": 857.787245,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "data_received": {
+            "count": 8956385,
+            "rate": 429216.1075235402
+        },
+        "http_req_connecting": {
+            "avg": 0.00795857461024499,
+            "min": 0,
+            "med": 0,
+            "max": 1.6716,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_receiving": {
+            "avg": 0.483140645879733,
+            "min": 0,
+            "med": 0.47440000000000004,
+            "max": 19.0684,
+            "p(90)": 0.9413600000000001,
+            "p(95)": 1.00113
+        },
+        "data_sent": {
+            "count": 248176,
+            "rate": 11893.318197103197
+        },
+        "http_req_tls_handshaking": {
+            "max": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 0,
+            "min": 0,
+            "med": 0
+        },
+        "geopulse_satellite_history_ms": {
+            "avg": 834.0734482142856,
+            "min": 394.9896,
+            "med": 847.6477,
+            "max": 1537.7832,
+            "p(90)": 931.12414,
+            "p(95)": 1028.9358299999997
+        }
+    },
+    "setup_data": {
+        "password": "GeoPulseK6Load2026!",
+        "token": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAiazZfb3duZXJfZWQ3M2YwQGdlb3B1bHNlLnRlc3QiLCAiaWQiOiAzLCAidHYiOiAxLCAiZXhwIjogMTc5NzkxNDY3NX0.kfuaiEQ2vY7u19-8clgnjSJC-hnJSbeXw1uXt5-fl3c",
+        "email": "k6_owner_ed73f0@geopulse.test",
+        "fieldId": "2"
+    },
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {
+            "setup": {
+                "name": "setup",
+                "path": "::setup",
+                "id": "5c0f8025f7e0b6654089e5b00e950f1a",
+                "groups": {},
+                "checks": {
+                    "k6 setup login 200": {
+                        "path": "::setup::k6 setup login 200",
+                        "id": "4b052c15ab50cf04dace568d9012d020",
+                        "passes": 1,
+                        "fails": 0,
+                        "name": "k6 setup login 200"
+                    },
+                    "k6 setup dashboard 200": {
+                        "passes": 1,
+                        "fails": 0,
+                        "name": "k6 setup dashboard 200",
+                        "path": "::setup::k6 setup dashboard 200",
+                        "id": "0aca3d9beafc0d2ee3d50416eb1e7cd4"
+                    }
+                }
+            },
+            "health_and_governance": {
+                "name": "health_and_governance",
+                "path": "::health_and_governance",
+                "id": "f3d1fcd06029bccf51d26f31fbfdea27",
+                "groups": {},
+                "checks": {
+                    "health 200": {
+                        "name": "health 200",
+                        "path": "::health_and_governance::health 200",
+                        "id": "a79331cee84b0165ef52e008f50d597e",
+                        "passes": 112,
+                        "fails": 0
+                    },
+                    "ml registry 200": {
+                        "name": "ml registry 200",
+                        "path": "::health_and_governance::ml registry 200",
+                        "id": "45429139449107136fe71e7cdfd13511",
+                        "passes": 112,
+                        "fails": 0
+                    },
+                    "has 17 registered entries": {
+                        "path": "::health_and_governance::has 17 registered entries",
+                        "id": "63851df50c6a0dfd253e9e9d413ce0f4",
+                        "passes": 112,
+                        "fails": 0,
+                        "name": "has 17 registered entries"
+                    }
+                }
+            },
+            "fields_and_notifications": {
+                "name": "fields_and_notifications",
+                "path": "::fields_and_notifications",
+                "id": "ef66cf7c9f3cbe4bbef9805a2759533f",
+                "groups": {},
+                "checks": {
+                    "fields 200": {
+                        "name": "fields 200",
+                        "path": "::fields_and_notifications::fields 200",
+                        "id": "4a25cf29545967e4f35ece9ff7fcb379",
+                        "passes": 112,
+                        "fails": 0
+                    },
+                    "geojson 200": {
+                        "name": "geojson 200",
+                        "path": "::fields_and_notifications::geojson 200",
+                        "id": "78be6499fcfa164e73d117a820229f5a",
+                        "passes": 112,
+                        "fails": 0
+                    },
+                    "advisory tasks 200": {
+                        "path": "::fields_and_notifications::advisory tasks 200",
+                        "id": "3dd91fa4a4146810546efea8ac259cb2",
+                        "passes": 112,
+                        "fails": 0,
+                        "name": "advisory tasks 200"
+                    },
+                    "notification deliveries 200": {
+                        "name": "notification deliveries 200",
+                        "path": "::fields_and_notifications::notification deliveries 200",
+                        "id": "25498ca538261c568737fd199d861bb4",
+                        "passes": 112,
+                        "fails": 0
+                    }
+                }
+            },
+            "intelligence_and_satellite_cached": {
+                "name": "intelligence_and_satellite_cached",
+                "path": "::intelligence_and_satellite_cached",
+                "id": "19953d4ce8c10f4527476ab6c21ecca2",
+                "groups": {},
+                "checks": {
+                    "market guidance 200": {
+                        "path": "::intelligence_and_satellite_cached::market guidance 200",
+                        "id": "3897211356240446cb2b5c736facf0d8",
+                        "passes": 112,
+                        "fails": 0,
+                        "name": "market guidance 200"
+                    },
+                    "satellite history 200": {
+                        "name": "satellite history 200",
+                        "path": "::intelligence_and_satellite_cached::satellite history 200",
+                        "id": "2bf09f2fb15323e3fed882cddde3ec8a",
+                        "passes": 112,
+                        "fails": 0
+                    }
+                }
+            }
+        },
+        "checks": {}
+    }
+}

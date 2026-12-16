@@ -71,6 +71,7 @@ class WelcomeActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
+                                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                                     shape = RoundedCornerShape(20.dp),
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
@@ -86,7 +87,8 @@ class WelcomeActivity : ComponentActivity() {
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
-                                            letterSpacing = 0.8.sp
+                                            letterSpacing = 0.8.sp,
+                                            maxLines = 2
                                         )
                                     }
                                 }
@@ -110,7 +112,9 @@ class WelcomeActivity : ComponentActivity() {
                                             text = if (GeoLanguageManager.isTamil) "English" else "தமிழ்",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
