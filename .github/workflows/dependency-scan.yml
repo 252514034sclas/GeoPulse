@@ -67,17 +67,22 @@ jobs:
 
       - name: Scan Python & Gradle Filesystems for Known CVEs via Trivy
         run: |
+          touch qa/reports/trivy_dependency_report.json && chmod 666 qa/reports/trivy_dependency_report.json
           docker run --rm -v "$PWD:/src:rw" ghcr.io/aquasecurity/trivy:latest fs \
             --scanners vuln \
+            --skip-dirs .git --skip-dirs web --skip-dirs qa \
+            --skip-dirs /src/.git --skip-dirs /src/web --skip-dirs /src/qa \
             --format json \
             --output /src/qa/reports/trivy_dependency_report.json \
-            /src/backend/requirements.txt /src/app /src/gradle
+            /src
           docker run --rm -v "$PWD:/src:ro" ghcr.io/aquasecurity/trivy:latest fs \
             --scanners vuln \
+            --skip-dirs .git --skip-dirs web --skip-dirs qa \
+            --skip-dirs /src/.git --skip-dirs /src/web --skip-dirs /src/qa \
             --severity CRITICAL \
             --ignore-unfixed \
             --exit-code 1 \
-            /src/backend/requirements.txt /src/app /src/gradle
+            /src
 
       - name: Upload Trivy Vulnerability Report
         if: always()

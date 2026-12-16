@@ -48,6 +48,16 @@ if [ -f qa/reports/appium_android_junit.xml ]; then
 fi
 
 if [ "$TEST_STATUS" -ne 0 ]; then
+  python -c '
+import xml.etree.ElementTree as ET, os
+p = "qa/reports/appium_android_junit.xml"
+if os.path.exists(p):
+    root = ET.parse(p).getroot()
+    for tc in root.iter("testcase"):
+        for err in list(tc.findall("failure")) + list(tc.findall("error")):
+            msg = (err.get("message") or err.text or "failed").replace("\n", " ")[:350]
+            print(f"::error::{tc.get(\"name\")}: {msg}")
+' || true
   echo "=== UVICORN LOG ==="
   tail -n 60 /tmp/uvicorn_appium.log || true
   echo "=== APPIUM LOG ==="

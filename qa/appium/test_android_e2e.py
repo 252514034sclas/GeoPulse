@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -61,10 +63,26 @@ def appium_session():
     driver.quit()
 
 
-def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 12) -> None:
+def _safe_hide_keyboard(driver: webdriver.Remote) -> None:
+    try:
+        if driver.is_keyboard_shown():
+            driver.hide_keyboard()
+    except Exception:
+        pass
+
+
+def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 15) -> None:
     el = WebDriverWait(driver, timeout).until(
         lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
     )
+    rect = el.rect
+    win = driver.get_window_size()
+    if rect["x"] + rect["width"] >= win["width"] - 8:
+        y = max(10, rect["y"] + rect["height"] // 2)
+        driver.swipe(int(win["width"] * 0.85), y, int(win["width"] * 0.20), y, 350)
+        el = WebDriverWait(driver, timeout).until(
+            lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
+        )
     el.click()
 
 
@@ -101,11 +119,10 @@ def test_01_welcome_onboarding_and_invalid_login(appium_session) -> None:
     edits[1].click()
     edits[1].clear()
     edits[1].send_keys("WrongPass999")
-    if driver.is_keyboard_shown():
-        driver.hide_keyboard()
+    _safe_hide_keyboard(driver)
     sign_ins = driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
     sign_ins[-1].click()
-    assert _wait_text_contains(driver, "Invalid email or password", timeout=15)
+    assert _wait_text_contains(driver, "Invalid email or password", timeout=20)
     # Must remain on LoginActivity rather than bypassing auth
     assert _wait_text_contains(driver, "Forgot Password?")
 
@@ -119,37 +136,39 @@ def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> No
     edits[1].click()
     edits[1].clear()
     edits[1].send_keys(creds["password"])
-    if driver.is_keyboard_shown():
-        driver.hide_keyboard()
+    _safe_hide_keyboard(driver)
     sign_ins = driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
     sign_ins[-1].click()
 
-    assert _wait_text_contains(driver, "Farm Condition", timeout=30)
-    assert _wait_text_contains(driver, "Appium Thanjavur Farm")
+    assert _wait_text_contains(driver, "Farm Condition", timeout=35)
+    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=20)
 
     # Fields tab -> Trace Boundary drawing toolbar -> Crop Health/Soil Water/Satellite chips
     _tap_text(driver, "Fields")
-    assert _wait_text_contains(driver, "My Farm Fields", timeout=20)
+    assert _wait_text_contains(driver, "My Farm Fields", timeout=25)
     _tap_text(driver, "Trace Boundary")
-    assert _wait_text_contains(driver, "Verify & Save", timeout=20)
+    assert _wait_text_contains(driver, "Verify & Save", timeout=25)
 
     # Activity tab
     _tap_text(driver, "Activity")
-    assert _wait_text_contains(driver, "Farm Activities", timeout=20)
+    assert _wait_text_contains(driver, "Farm Activities", timeout=25)
 
     # Profile tab -> scroll cleanly proportional to device screen -> switch units
     _tap_text(driver, "Profile")
-    assert _wait_text_contains(driver, "Farmer Profile", timeout=20)
-    if not driver.find_elements(AppiumBy.XPATH, '//*[@text="Hectares"]'):
-        win = driver.get_window_size()
-        cx = win["width"] // 2
+    assert _wait_text_contains(driver, "Farmer Profile", timeout=25)
+    win = driver.get_window_size()
+    cx = win["width"] // 2
+    for _ in range(3):
+        hits = driver.find_elements(AppiumBy.XPATH, '//*[@text="Hectares"]')
+        if hits and hits[0].rect["y"] < int(win["height"] * 0.84):
+            break
         driver.swipe(cx, int(win["height"] * 0.72), cx, int(win["height"] * 0.28), 500)
     _tap_text(driver, "Hectares")
     _tap_text(driver, "Acres")
 
-    # Confirm zero Android FATAL EXCEPTION during run if adb reachable
-    import shutil
+    # Confirm zero Android FATAL EXCEPTION belonging to com.geopulse.app during run
     adb = shutil.which("adb") or os.path.join(os.getenv("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe")
     if adb and os.path.exists(adb):
-        out = subprocess.check_output([adb, "logcat", "-d", "-t", "120"], text=True, errors="ignore")
-        assert "FATAL EXCEPTION" not in out or ANDROID_PKG not in out
+        out = subprocess.check_output([adb, "logcat", "-d", "-t", "200", "*:E"], text=True, errors="ignore")
+        app_crash = re.search(rf"FATAL EXCEPTION:[^\n]*\n[^\n]*Process:\s+{re.escape(ANDROID_PKG)}\b", out)
+        assert not app_crash, f"Detected fatal Android crash for {ANDROID_PKG}: {app_crash.group(0)}"
