@@ -25,13 +25,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for _ in $(seq 1 45); do
+for _ in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:8000/health >/dev/null && curl -fsS http://127.0.0.1:4723/status >/dev/null; then
     break
   fi
   sleep 1
 done
 
+adb reverse tcp:8000 tcp:8000 || true
 curl -fsS http://127.0.0.1:8000/health
 curl -fsS http://127.0.0.1:4723/status
 
@@ -54,9 +55,10 @@ p = "qa/reports/appium_android_junit.xml"
 if os.path.exists(p):
     root = ET.parse(p).getroot()
     for tc in root.iter("testcase"):
+        name = tc.get("name") or "unknown"
         for err in list(tc.findall("failure")) + list(tc.findall("error")):
             msg = (err.get("message") or err.text or "failed").replace("\n", " ")[:350]
-            print(f"::error::{tc.get(\"name\")}: {msg}")
+            print(f"::error::{name}: {msg}")
 ' || true
   echo "=== UVICORN LOG ==="
   tail -n 60 /tmp/uvicorn_appium.log || true

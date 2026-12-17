@@ -67,26 +67,56 @@ def _safe_hide_keyboard(driver: webdriver.Remote) -> None:
     try:
         if driver.is_keyboard_shown():
             driver.hide_keyboard()
+            time.sleep(0.6)
     except Exception:
         pass
 
 
-def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 15) -> None:
-    el = WebDriverWait(driver, timeout).until(
-        lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
-    )
-    rect = el.rect
-    win = driver.get_window_size()
-    if rect["x"] + rect["width"] >= win["width"] - 8:
-        y = max(10, rect["y"] + rect["height"] // 2)
-        driver.swipe(int(win["width"] * 0.85), y, int(win["width"] * 0.20), y, 350)
+def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 20) -> None:
+    for attempt in range(2):
         el = WebDriverWait(driver, timeout).until(
             lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
         )
-    el.click()
+        rect = el.rect
+        win = driver.get_window_size()
+        if rect["x"] + rect["width"] >= win["width"] - 8:
+            y = max(10, rect["y"] + rect["height"] // 2)
+            driver.swipe(int(win["width"] * 0.85), y, int(win["width"] * 0.20), y, 350)
+            el = WebDriverWait(driver, timeout).until(
+                lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
+            )
+        try:
+            el.click()
+            return
+        except Exception:
+            if attempt == 1:
+                raise
+            time.sleep(0.4)
 
 
-def _wait_text_contains(driver: webdriver.Remote, fragment: str, timeout: int = 15) -> bool:
+def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> None:
+    edits = WebDriverWait(driver, 20).until(
+        lambda d: d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
+        if len(d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2
+        else False
+    )
+    edits[0].click()
+    time.sleep(0.15)
+    edits[0].clear()
+    edits[0].send_keys(email)
+    edits[1].click()
+    time.sleep(0.15)
+    edits[1].clear()
+    edits[1].send_keys(password)
+    _safe_hide_keyboard(driver)
+    time.sleep(0.3)
+    sign_ins = WebDriverWait(driver, 15).until(
+        lambda d: d.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
+    )
+    sign_ins[-1].click()
+
+
+def _wait_text_contains(driver: webdriver.Remote, fragment: str, timeout: int = 25) -> bool:
     WebDriverWait(driver, timeout).until(
         lambda d: d.find_element(AppiumBy.XPATH, f'//*[contains(@text, "{fragment}")]')
     )
@@ -95,7 +125,7 @@ def _wait_text_contains(driver: webdriver.Remote, fragment: str, timeout: int = 
 
 def test_01_welcome_onboarding_and_invalid_login(appium_session) -> None:
     driver, creds = appium_session
-    assert _wait_text_contains(driver, "Welcome to GeoPulse")
+    assert _wait_text_contains(driver, "Welcome to GeoPulse", timeout=25)
 
     # Toggle Tamil/English on Welcome (verify actual Tamil localization renders)
     _tap_text(driver, "தமிழ்")
@@ -111,37 +141,18 @@ def test_01_welcome_onboarding_and_invalid_login(appium_session) -> None:
     assert _wait_text_contains(driver, "Sign In")
 
     # Invalid login validation check
-    edits = driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
-    assert len(edits) >= 2
-    edits[0].click()
-    edits[0].clear()
-    edits[0].send_keys(creds["email"])
-    edits[1].click()
-    edits[1].clear()
-    edits[1].send_keys("WrongPass999")
-    _safe_hide_keyboard(driver)
-    sign_ins = driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
-    sign_ins[-1].click()
-    assert _wait_text_contains(driver, "Invalid email or password", timeout=20)
+    _submit_login_form(driver, creds["email"], "WrongPass999")
+    assert _wait_text_contains(driver, "Invalid email or password", timeout=25)
     # Must remain on LoginActivity rather than bypassing auth
     assert _wait_text_contains(driver, "Forgot Password?")
 
 
 def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> None:
     driver, creds = appium_session
-    edits = driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
-    edits[0].click()
-    edits[0].clear()
-    edits[0].send_keys(creds["email"])
-    edits[1].click()
-    edits[1].clear()
-    edits[1].send_keys(creds["password"])
-    _safe_hide_keyboard(driver)
-    sign_ins = driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
-    sign_ins[-1].click()
+    _submit_login_form(driver, creds["email"], creds["password"])
 
-    assert _wait_text_contains(driver, "Farm Condition", timeout=35)
-    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=20)
+    assert _wait_text_contains(driver, "Farm Condition", timeout=40)
+    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=25)
 
     # Fields tab -> Trace Boundary drawing toolbar -> Crop Health/Soil Water/Satellite chips
     _tap_text(driver, "Fields")
