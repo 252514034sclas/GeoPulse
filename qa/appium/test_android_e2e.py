@@ -73,45 +73,67 @@ def _safe_hide_keyboard(driver: webdriver.Remote) -> None:
 
 
 def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 20) -> None:
-    for attempt in range(2):
+    for attempt in range(3):
         el = WebDriverWait(driver, timeout).until(
-            lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
+            lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]'),
+            message=f"Timed out waiting for element text={label!r}",
         )
         rect = el.rect
         win = driver.get_window_size()
-        if rect["x"] + rect["width"] >= win["width"] - 8:
+        if rect["x"] + rect["width"] >= win["width"] - 40:
             y = max(10, rect["y"] + rect["height"] // 2)
-            driver.swipe(int(win["width"] * 0.85), y, int(win["width"] * 0.20), y, 350)
+            driver.swipe(int(win["width"] * 0.85), y, int(win["width"] * 0.20), y, 400)
+            time.sleep(0.35)
             el = WebDriverWait(driver, timeout).until(
-                lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]')
+                lambda d: d.find_element(AppiumBy.XPATH, f'//*[@text="{label}"]'),
+                message=f"Timed out re-finding element text={label!r} after horizontal scroll",
             )
         try:
             el.click()
             return
         except Exception:
-            if attempt == 1:
+            if attempt == 2:
                 raise
-            time.sleep(0.4)
+            time.sleep(0.45)
 
 
 def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> None:
     edits = WebDriverWait(driver, 20).until(
         lambda d: d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
         if len(d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2
-        else False
+        else False,
+        message="Timed out waiting for 2 EditText fields on Login screen",
     )
     edits[0].click()
-    time.sleep(0.15)
+    time.sleep(0.25)
     edits[0].clear()
-    edits[0].send_keys(email)
-    edits[1].click()
     time.sleep(0.15)
+    edits[0].send_keys(email)
+    if (edits[0].text or "").strip() != email:
+        try:
+            driver.press_keycode(29, 28672)
+            driver.press_keycode(67)
+        except Exception:
+            pass
+        edits[0].clear()
+        time.sleep(0.15)
+        edits[0].send_keys(email)
+
+    edits[1].click()
+    time.sleep(0.25)
     edits[1].clear()
+    try:
+        driver.press_keycode(29, 28672)
+        driver.press_keycode(67)
+    except Exception:
+        pass
+    time.sleep(0.15)
     edits[1].send_keys(password)
     _safe_hide_keyboard(driver)
-    time.sleep(0.3)
+    time.sleep(0.5)
     sign_ins = WebDriverWait(driver, 15).until(
-        lambda d: d.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')
+        lambda d: d.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]'),
+        message="Timed out waiting for Sign In button",
     )
     sign_ins[-1].click()
 
@@ -151,8 +173,16 @@ def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> No
     driver, creds = appium_session
     _submit_login_form(driver, creds["email"], creds["password"])
 
-    assert _wait_text_contains(driver, "Farm Condition", timeout=40)
-    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=25)
+    # If keyboard close swallowed the first Sign In tap, retry submission cleanly
+    try:
+        found_home = bool(_wait_text_contains(driver, "Farm Condition", timeout=20))
+    except Exception:
+        found_home = False
+    if not found_home:
+        if driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]'):
+            _submit_login_form(driver, creds["email"], creds["password"])
+        assert _wait_text_contains(driver, "Farm Condition", timeout=35), "Home 'Farm Condition' did not appear after login"
+    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=30)
 
     # Fields tab -> Trace Boundary drawing toolbar -> Crop Health/Soil Water/Satellite chips
     _tap_text(driver, "Fields")
@@ -169,11 +199,12 @@ def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> No
     assert _wait_text_contains(driver, "Farmer Profile", timeout=25)
     win = driver.get_window_size()
     cx = win["width"] // 2
-    for _ in range(3):
+    for _ in range(5):
         hits = driver.find_elements(AppiumBy.XPATH, '//*[@text="Hectares"]')
-        if hits and hits[0].rect["y"] < int(win["height"] * 0.84):
+        if hits and hits[0].rect["y"] < int(win["height"] * 0.74):
             break
         driver.swipe(cx, int(win["height"] * 0.72), cx, int(win["height"] * 0.28), 500)
+        time.sleep(0.3)
     _tap_text(driver, "Hectares")
     _tap_text(driver, "Acres")
 

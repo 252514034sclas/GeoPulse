@@ -57,7 +57,9 @@ if os.path.exists(p):
     for tc in root.iter("testcase"):
         name = tc.get("name") or "unknown"
         for err in list(tc.findall("failure")) + list(tc.findall("error")):
-            msg = (err.get("message") or err.text or "failed").replace("\n", " ")[:350]
+            head = (err.get("message") or "").replace("\n", " ")
+            tail = " | ".join(line.strip() for line in (err.text or "").splitlines()[-6:] if line.strip())
+            msg = f"{head} :: {tail}"[:450]
             print(f"::error::{name}: {msg}")
 ' || true
   echo "=== UVICORN LOG ==="
