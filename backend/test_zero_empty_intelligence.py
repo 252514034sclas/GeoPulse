@@ -11,7 +11,10 @@ coordinates, stale caches, and complete external API outages:
   - Unsafe operations (offline chemical spraying, zero-area chemical broadcast) stay gated.
 """
 
+import contextlib
+import csv
 import os
+import tempfile
 import unittest
 from time_utils import utc_now_naive
 from unittest import mock
@@ -23,7 +26,49 @@ from fastapi.testclient import TestClient
 import models
 from database import SessionLocal, engine
 from main import app
+from services import historical_archive_service
 from services.unified_intelligence_service import InformationType, UnifiedIntelligenceService
+
+
+@contextlib.contextmanager
+def _ensure_archive_csv_fixtures():
+    """Provide minimal schema-accurate CSV test fixtures only when raw ML datasets are absent (CI clean checkout)."""
+    need_era5 = not os.path.exists(historical_archive_service._ERA5_CSV)
+    need_cotton = not os.path.exists(historical_archive_service._TN_COTTON_CSV)
+    if not need_era5 and not need_cotton:
+        yield
+        return
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        patches = []
+        if need_era5:
+            era5_tmp = os.path.join(tmpdir, "era5_daily_all_hubs.csv")
+            with open(era5_tmp, "w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(["hub_id", "hub_name", "state", "latitude", "longitude", "time", "temperature_2m_max", "temperature_2m_min", "precipitation_sum", "et0_fao_evapotranspiration"])
+                for day in range(1, 10):
+                    writer.writerow(["thanjavur", "Thanjavur", "Tamil Nadu", 10.787, 79.1378, f"2026-11-{day:02d}", 31.4, 24.1, 2.5 if day % 3 == 0 else 0.0, 4.1])
+            patches.append(mock.patch.object(historical_archive_service, "_ERA5_CSV", era5_tmp))
+
+        if need_cotton:
+            cotton_tmp = os.path.join(tmpdir, "tn_cotton_weekly_2010_2025.csv")
+            with open(cotton_tmp, "w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(["district", "year", "week", "price_t0_inr_qtl", "ret_4w"])
+                for wk in range(45, 50):
+                    writer.writerow(["Salem", 2025, wk, 7120.0 + (wk - 45) * 40.0, 0.015])
+            patches.append(mock.patch.object(historical_archive_service, "_TN_COTTON_CSV", cotton_tmp))
+
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            historical_archive_service._load_era5_hubs.cache_clear()
+            historical_archive_service._load_market_archives.cache_clear()
+            try:
+                yield
+            finally:
+                historical_archive_service._load_era5_hubs.cache_clear()
+                historical_archive_service._load_market_archives.cache_clear()
 
 
 class TestZeroEmptyIntelligence(unittest.TestCase):
@@ -148,7 +193,7 @@ class TestZeroEmptyIntelligence(unittest.TestCase):
 
     def test_02_weather_history_outage_falls_back_to_era5_hub_never_503(self):
         """If Open-Meteo Archive fails, /api/v1/weather/history must serve ERA5-Land nearest hub without HTTP 503."""
-        with mock.patch(
+        with _ensure_archive_csv_fixtures(), mock.patch(
             "adapters.open_meteo_adapter.OpenMeteoAdapter.get_historical",
             return_value={"status": "UNAVAILABLE", "error_note": "Simulated archive outage"},
         ):
@@ -168,7 +213,7 @@ class TestZeroEmptyIntelligence(unittest.TestCase):
         self.assertGreaterEqual(len(rows), 1)
         self.assertGreater(rows[0]["modal_price"], 3000.0)
 
-        with mock.patch("adapters.agmarknet_adapter.AgmarknetAdapter.get_mandi_prices", return_value=[]):
+        with _ensure_archive_csv_fixtures(), mock.patch("adapters.agmarknet_adapter.AgmarknetAdapter.get_mandi_prices", return_value=[]):
             res_price = self.client.get("/api/v1/mandi/prices?commodity=Cotton", headers=self.headers_a)
         self.assertEqual(res_price.status_code, 200)
         p_body = res_price.json()

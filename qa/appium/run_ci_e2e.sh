@@ -14,6 +14,9 @@ python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-le
 UVICORN_PID=$!
 
 adb wait-for-device
+adb shell settings put secure anr_show_background 0 || true
+adb shell settings put global hidden_api_policy 1 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 adb reverse tcp:8000 tcp:8000
 
 env APPIUM_HOME="$PWD/qa/appium/.appium" "$PWD/qa/appium/node_modules/.bin/appium" --port 4723 --relaxed-security >/tmp/appium_server.log 2>&1 </dev/null &

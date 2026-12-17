@@ -122,6 +122,22 @@ def _on_home_screen(driver: webdriver.Remote) -> bool:
 
 
 def _dismiss_overlay_if_present(driver: webdriver.Remote) -> None:
+    try:
+        src = driver.page_source or ""
+    except Exception:
+        src = ""
+    if "isn't responding" in src:
+        # Handle Android emulator system ANR modal (e.g. Pixel Launcher isn't responding)
+        btn_order = ("Close app", "Wait") if "Pixel Launcher" in src else ("Wait",)
+        for label in btn_order:
+            hits = driver.find_elements(AppiumBy.XPATH, f'//*[@text="{label}"]')
+            if hits:
+                try:
+                    hits[0].click()
+                    time.sleep(0.5)
+                    break
+                except Exception:
+                    pass
     for label in ("Not now", "No thanks", "Cancel", "Dismiss"):
         hits = driver.find_elements(AppiumBy.XPATH, f'//*[@text="{label}"]')
         if hits:
@@ -133,18 +149,42 @@ def _dismiss_overlay_if_present(driver: webdriver.Remote) -> None:
                 pass
 
 
+def _ensure_on_login_or_home(driver: webdriver.Remote) -> None:
+    _dismiss_overlay_if_present(driver)
+    if _on_home_screen(driver):
+        return
+    if len(driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2:
+        return
+    try:
+        driver.activate_app(ANDROID_PKG)
+        time.sleep(0.6)
+    except Exception:
+        pass
+    _dismiss_overlay_if_present(driver)
+    if _on_home_screen(driver):
+        return
+    if len(driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2:
+        return
+    if driver.find_elements(AppiumBy.XPATH, '//*[@text="Get Started"]'):
+        _tap_text(driver, "Get Started")
+        _dismiss_overlay_if_present(driver)
+    if driver.find_elements(AppiumBy.XPATH, '//*[@text="Skip"]'):
+        _tap_text(driver, "Skip")
+    elif driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]') and len(driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) < 2:
+        _tap_text(driver, "Sign In")
+
+
 def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> None:
-    start = time.monotonic()
-    deadline = start + 25.0
+    _ensure_on_login_or_home(driver)
+    if _on_home_screen(driver):
+        return
+    deadline = time.monotonic() + 25.0
     edits = []
-    dismissed = False
     while time.monotonic() < deadline:
+        _dismiss_overlay_if_present(driver)
         edits = driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
         if len(edits) >= 2:
             break
-        if not dismissed and (time.monotonic() - start) >= 6.0:
-            _dismiss_overlay_if_present(driver)
-            dismissed = True
         time.sleep(0.4)
     if len(edits) < 2:
         raise TimeoutException(f"Timed out waiting for 2 EditText fields on Login screen ({_ui_summary(driver)})")
@@ -184,11 +224,14 @@ def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> N
 
 
 def _wait_text_contains(driver: webdriver.Remote, fragment: str, timeout: int = 25) -> bool:
-    WebDriverWait(driver, timeout).until(
-        lambda d: d.find_element(AppiumBy.XPATH, f'//*[contains(@text, "{fragment}")]'),
-        message=f"Timed out waiting for text containing {fragment!r}",
-    )
-    return True
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        hits = driver.find_elements(AppiumBy.XPATH, f'//*[contains(@text, "{fragment}")]')
+        if hits:
+            return True
+        _dismiss_overlay_if_present(driver)
+        time.sleep(0.4)
+    raise TimeoutException(f"Timed out waiting for text containing {fragment!r} ({_ui_summary(driver)})")
 
 
 def test_01_welcome_onboarding_and_invalid_login(appium_session) -> None:
