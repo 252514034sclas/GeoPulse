@@ -58,19 +58,33 @@ jobs:
       - name: Run Security Scans (Bandit, pip-audit, detect-secrets, Manifest)
         run: python qa/security/run_security_scans.py
 
-      - name: Validate 300-Test-Case Excel Workbook Integrity
+      - name: Validate 4x300-Case Excel Workbook Integrity
         run: |
           python - <<'PY'
           import openpyxl
-          wb = openpyxl.load_workbook("GeoPulse_300_Test_Cases.xlsx", data_only=True)
-          ws = wb["Test Cases"] if "Test Cases" in wb.sheetnames else wb.active
-          rows = list(ws.iter_rows(values_only=True))
-          headers = list(rows[0])
-          assert len(rows) - 1 == 300, f"Expected 300 rows, got {len(rows)-1}"
-          ids = [r[0] for r in rows[1:]]
-          assert len(set(ids)) == 300, "Duplicate Test Case IDs found"
-          assert ids[0] == "GP-001" and ids[-1] == "GP-300"
-          print(f"Verified GeoPulse_300_Test_Cases.xlsx: {len(ids)} unique rows, {len(headers)} columns")
+          wb = openpyxl.load_workbook("GeoPulse_300_Test_Cases.xlsx", data_only=False)
+          expected_tabs = [("API Testing", "API"), ("Appium", "APP"), ("Selenium", "SEL"), ("Vulnerability", "VUL")]
+          all_scenarios = []
+          for tab_name, prefix in expected_tabs:
+              assert tab_name in wb.sheetnames, f"Missing tab {tab_name}"
+              ws = wb[tab_name]
+              rows = list(ws.iter_rows(values_only=True))
+              headers = list(rows[0])
+              assert len(headers) == 17, f"{tab_name}: expected 17 headers, got {len(headers)}"
+              assert len(rows) - 1 == 300, f"{tab_name}: expected 300 rows, got {len(rows)-1}"
+              ids = [r[0] for r in rows[1:]]
+              assert len(set(ids)) == 300, f"{tab_name}: duplicate IDs"
+              assert ids[0] == f"{prefix}-001" and ids[-1] == f"{prefix}-300"
+              all_scenarios.extend(r[4] for r in rows[1:])
+          assert "Execution Summary" in wb.sheetnames
+          assert len(set(all_scenarios)) == 1200, "Duplicate scenario found across workflow sheets"
+          for s in wb.sheetnames:
+              for row in wb[s].iter_rows(values_only=True):
+                  for val in row:
+                      if val is not None:
+                          low = str(val).lower()
+                          assert "app testing" not in low and "web testing" not in low, f"Forbidden text in {s}: {val}"
+          print(f"Verified GeoPulse_300_Test_Cases.xlsx: 4 x 300 = {len(all_scenarios)} unique scenarios, Execution Summary valid")
           PY
 
       - name: Upload Consolidated QA Artifacts

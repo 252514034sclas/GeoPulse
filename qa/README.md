@@ -150,6 +150,8 @@ Load tests target **local/staging endpoints only** and deliberately isolate exte
 
 ## 8. Test Case Workbook Generation (`GeoPulse_300_Test_Cases.xlsx`)
 
+Generates **`1,200` unique scenarios across 4 workflow sheets (`300` each: `API Testing`, `Appium`, `Selenium`, `Vulnerability`)** plus an `Execution Summary` formula dashboard:
+
 ```powershell
 .\backend\.venv-ml\Scripts\python.exe qa\generate_300_test_cases.py
 ```
