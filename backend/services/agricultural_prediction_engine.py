@@ -1060,15 +1060,21 @@ class AgriculturalPredictionEngine:
         trend_m = mod_trend.get("metrics", {})
 
         weather_temp = weather_data.get("temperature_c")
+        weather_humid = weather_data.get("humidity_percent")
+        weather_wind = weather_data.get("wind_speed_kmh")
+        has_valid_weather = (
+            isinstance(weather_temp, (int, float))
+            and not isinstance(weather_temp, bool)
+        )
+        humid_str = f"{float(weather_humid):.0f}%" if isinstance(weather_humid, (int, float)) else "N/A"
+        wind_val = f"{float(weather_wind):.1f}" if isinstance(weather_wind, (int, float)) else "N/A"
         weather_summary_en = (
-            f"{weather_temp:.1f}°C, Humidity {weather_data.get('humidity_percent', 65):.0f}%, "
-            f"Wind {weather_data.get('wind_speed_kmh', 8):.1f} km/h"
-            if weather_temp is not None else "Weather data unavailable"
+            f"{float(weather_temp):.1f}°C, Humidity {humid_str}, Wind {wind_val} km/h"
+            if has_valid_weather else "Weather data unavailable"
         )
         weather_summary_ta = (
-            f"{weather_temp:.1f}°C வெப்பநிலை, ஈரப்பதம் {weather_data.get('humidity_percent', 65):.0f}%, "
-            f"காற்று {weather_data.get('wind_speed_kmh', 8):.1f} கி.மீ/மணி"
-            if weather_temp is not None else "வானிலை தரவு கிடைக்கவில்லை"
+            f"{float(weather_temp):.1f}°C வெப்பநிலை, ஈரப்பதம் {humid_str}, காற்று {wind_val} கி.மீ/மணி"
+            if has_valid_weather else "வானிலை தரவு கிடைக்கவில்லை"
         )
 
         bilingual_dashboard = {

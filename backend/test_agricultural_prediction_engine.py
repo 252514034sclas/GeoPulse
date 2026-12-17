@@ -342,12 +342,21 @@ class TestAgriculturalPredictionEngine(unittest.TestCase):
         """Verify engine never generates magic dummy constants (e.g. 0.72) when satellite data is missing."""
         field = MockField(id=101)
         mock_db = MagicMock()
-        # No records in database
+        # No cached weather, soil moisture, or satellite records in database
+        mock_db.query.return_value.first.return_value = None
+        mock_db.query.return_value.filter.return_value.first.return_value = field
         mock_db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
         mock_db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
 
-        with patch.object(self.engine.multi_source_service, "evaluate_field_observations", return_value=None):
-            intel = self.engine.get_full_field_intelligence(field_id=101, db=mock_db, current_time=self.now)
+        with (
+            patch("services.agricultural_prediction_engine.OpenMeteoAdapter.get_forecast", return_value={"status": "UNAVAILABLE"}),
+            patch.object(self.engine.multi_source_service, "evaluate_field_observations", return_value=None),
+        ):
+            intel = self.engine.get_full_field_intelligence(
+                field_id=101,
+                db=mock_db,
+                current_time=self.now,
+            )
 
         # Fallback status must clearly reflect active fallback
         fallback_info = intel["satellite_fallback_status"]
