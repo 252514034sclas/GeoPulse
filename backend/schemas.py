@@ -68,14 +68,14 @@ class TokenData(BaseModel):
 # Field & Geospatial Schemas
 # -------------------------------------------------------------
 class FieldCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=120)
-    crop_type: str = Field("Corn (Dent)", min_length=1, max_length=120)
-    soil_type: Optional[str] = "Loam"
-    area_acres: float = Field(120.4, gt=0.0, le=50000.0)
-    sowing_date: Optional[str] = "2026-04-15"
-    latitude: float = Field(37.7749, ge=-90.0, le=90.0)
-    longitude: float = Field(-122.4194, ge=-180.0, le=180.0)
-    boundary: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=120, description="Farmer-assigned field parcel name", examples=["Thanjavur East Plot"])
+    crop_type: str = Field("Corn (Dent)", min_length=1, max_length=120, description="Cultivated crop name", examples=["Paddy (Rice)"])
+    soil_type: Optional[str] = Field("Loam", description="Primary soil texture", examples=["Clay Loam"])
+    area_acres: float = Field(120.4, gt=0.0, le=50000.0, description="Measured parcel area in acres", examples=[2.5])
+    sowing_date: Optional[str] = Field("2026-04-15", description="Sowing/transplanting date YYYY-MM-DD", examples=["2026-10-15"])
+    latitude: float = Field(37.7749, ge=-90.0, le=90.0, description="Parcel centroid latitude in WGS84", examples=[10.787])
+    longitude: float = Field(-122.4194, ge=-180.0, le=180.0, description="Parcel centroid longitude in WGS84", examples=[79.1378])
+    boundary: Optional[str] = Field(None, description="WGS84 WKT Polygon boundary", examples=["POLYGON((79.137 10.786, 79.139 10.786, 79.139 10.788, 79.137 10.788, 79.137 10.786))"])
 
 class FieldUpdate(BaseModel):
     name: Optional[str] = None
@@ -113,11 +113,11 @@ class FieldSchema(BaseModel):
 
 
 class LandValidationRequest(BaseModel):
-    boundary_wkt: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    area_acres: Optional[float] = None
-    field_id: Optional[int] = None
+    boundary_wkt: Optional[str] = Field(None, description="Closed WKT polygon for land suitability verification", examples=["POLYGON((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))"])
+    latitude: Optional[float] = Field(None, description="Optional fallback center latitude", examples=[10.8155])
+    longitude: Optional[float] = Field(None, description="Optional fallback center longitude", examples=[79.165])
+    area_acres: Optional[float] = Field(None, description="Declared plot size in acres", examples=[1.8])
+    field_id: Optional[int] = Field(None, description="Optional owned field ID to re-validate", examples=[1])
 
 
 class LandValidationResponse(BaseModel):
@@ -343,16 +343,16 @@ class MandiPriceSchema(BaseModel):
 # Fertilizer Calculation Schemas
 # -------------------------------------------------------------
 class FertilizerCalculateRequest(BaseModel):
-    crop_type: str
-    area_acres: float
-    vigor_status: Optional[str] = "Moderate"
-    soil_dryness: Optional[str] = "Normal"
-    soil_texture: Optional[str] = "loam"
-    field_id: Optional[int] = None
-    soil_test_n_kg_ha: Optional[float] = None
-    soil_test_p_kg_ha: Optional[float] = None
-    soil_test_k_kg_ha: Optional[float] = None
-    growth_stage: Optional[str] = None
+    crop_type: str = Field(..., description="Target crop name", examples=["Paddy (Rice)"])
+    area_acres: float = Field(..., description="Plot area in acres (0 withholds bulk totals)", examples=[2.0])
+    vigor_status: Optional[str] = Field("Moderate", description="Canopy vigor tier from Sentinel-2 NDVI", examples=["Moderate"])
+    soil_dryness: Optional[str] = Field("Normal", description="Root-zone moisture status", examples=["Normal"])
+    soil_texture: Optional[str] = Field("loam", description="Soil texture class", examples=["Clay Loam"])
+    field_id: Optional[int] = Field(None, description="Owned field ID for land-validation and soil lookup", examples=[1])
+    soil_test_n_kg_ha: Optional[float] = Field(None, description="Soil Health Card available Nitrogen (kg/ha)", examples=[210.0])
+    soil_test_p_kg_ha: Optional[float] = Field(None, description="Soil Health Card available Phosphorus (kg/ha)", examples=[18.0])
+    soil_test_k_kg_ha: Optional[float] = Field(None, description="Soil Health Card available Potassium (kg/ha)", examples=[160.0])
+    growth_stage: Optional[str] = Field(None, description="Crop phenology stage", examples=["vegetative"])
 
 class FertilizerCalculateResponse(BaseModel):
     crop_type: str
@@ -586,14 +586,14 @@ class FieldIntelligenceResponse(BaseModel):
 # Unified AI-First Intelligence & Farmer Observation Schemas
 # -------------------------------------------------------------
 class FarmerObservationCreate(BaseModel):
-    field_id: int
-    observation_type: str  # soil_moisture, soil_sensor, soil_test_npk, weather, crop_stage, pest_disease, yield_record, market_price
-    observed_value: Optional[float] = None
-    observed_text: Optional[str] = None
-    unit: Optional[str] = None
-    payload: Optional[Dict[str, Any]] = None
-    source_label: Optional[str] = None
-    recorded_at: Optional[str] = None
+    field_id: int = Field(..., description="Owned field parcel ID", examples=[1])
+    observation_type: str = Field(..., description="soil_moisture, soil_sensor, soil_test_npk, weather, crop_stage, pest_disease, yield_record, or market_price", examples=["soil_moisture"])
+    observed_value: Optional[float] = Field(None, description="Numeric measurement observed by farmer", examples=[32.0])
+    observed_text: Optional[str] = Field(None, description="Qualitative observation note", examples=["Topsoil moist after evening rain"])
+    unit: Optional[str] = Field(None, description="Measurement unit (%, kg/ha, kg, etc.)", examples=["%"])
+    payload: Optional[Dict[str, Any]] = Field(None, description="Structured sensor/Soil Health Card JSON payload", examples=[{"n_kg_ha": 210, "p_kg_ha": 18, "k_kg_ha": 160}])
+    source_label: Optional[str] = Field(None, description="Source attribution label", examples=["Farmer field inspection"])
+    recorded_at: Optional[str] = Field(None, description="Observation ISO-8601 timestamp", examples=["2026-12-05T07:30:00Z"])
 
 
 class FarmerObservationSchema(BaseModel):

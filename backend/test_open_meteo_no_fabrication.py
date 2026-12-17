@@ -141,6 +141,22 @@ class TestOpenMeteoNoFabrication(unittest.TestCase):
         self.assertEqual(hist["status"], "INVALID_COORDINATES")
         self.assertEqual(hist["daily"], [])
 
+    def test_historical_outage_503_and_timeout_never_fabricate(self):
+        with mock.patch("httpx.Client.get", return_value=FakeResponse(503, {"error": True})):
+            res_503 = OpenMeteoAdapter.get_historical(10.7905, 78.7047, days_back=7)
+        self.assertEqual(res_503["status"], "UNAVAILABLE")
+        self.assertFalse(res_503["is_live"])
+        self.assertEqual(res_503["daily"], [])
+        self.assertEqual(res_503["hourly"], [])
+        self.assertIn("503", res_503["error_note"])
+
+        with mock.patch("httpx.Client.get", side_effect=TimeoutError("read timed out")):
+            res_to = OpenMeteoAdapter.get_historical(10.7905, 78.7047, days_back=7)
+        self.assertEqual(res_to["status"], "UNAVAILABLE")
+        self.assertFalse(res_to["is_live"])
+        self.assertEqual(res_to["daily"], [])
+        self.assertIn("timed out", res_to["error_note"])
+
 
 if __name__ == "__main__":
     unittest.main()

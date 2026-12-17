@@ -1,9 +1,11 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
+from time_utils import utc_now_naive
 import hmac
 import json
 import logging
@@ -112,10 +114,30 @@ def apply_phase1_schema_migrations() -> None:
 
 apply_phase1_schema_migrations()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Fail safely if SECRET_KEY is missing or invalid before serving traffic.
+    validate_secret_configuration()
+    # Verify and create database tables without seeding dummy data
+    models.Base.metadata.create_all(bind=engine)
+    apply_phase1_schema_migrations()
+    # Validate Firebase Admin SDK credentials during startup without exposing secrets
+    initialize_firebase()
+    # Start automated background notification scheduler
+    notification_scheduler.start()
+    try:
+        yield
+    finally:
+        # Stop background notification scheduler cleanly
+        notification_scheduler.stop()
+
+
 app = FastAPI(
     title="GeoPulse API",
     description="Full Python Backend for GeoPulse Agricultural & Geospatial Intelligence App.",
-    version="2.0.0"
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
 _DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -195,25 +217,6 @@ def wkt_to_geojson(boundary: str) -> Dict[str, Any]:
     return mapping(geometry)
 
 
-@app.on_event("startup")
-def startup_event():
-    # Fail safely if SECRET_KEY is missing or invalid before serving traffic.
-    validate_secret_configuration()
-    # Verify and create database tables without seeding dummy data
-    models.Base.metadata.create_all(bind=engine)
-    apply_phase1_schema_migrations()
-    # Validate Firebase Admin SDK credentials during startup without exposing secrets
-    initialize_firebase()
-    # Start automated background notification scheduler
-    notification_scheduler.start()
-
-
-@app.on_event("shutdown")
-def shutdown_event():
-    # Stop background notification scheduler cleanly
-    notification_scheduler.stop()
-
-
 # -------------------------------------------------------------
 # 1. Health Endpoint
 # -------------------------------------------------------------
@@ -223,7 +226,7 @@ def health_check():
     return {
         "status": "healthy",
         "version": "2.0.0",
-        "timestamp": datetime.utcnow().isoformat()
+        "timestamp": utc_now_naive().isoformat()
     }
 
 
@@ -328,7 +331,7 @@ def forgot_password(payload: schemas.ForgotPasswordRequest, request: Request, db
     user = db.query(models.UserModel).filter(func.lower(models.UserModel.email) == email).first()
     raw_token = generate_reset_token()
     token_hash = hash_reset_token(raw_token)
-    now_utc = datetime.utcnow()
+    now_utc = utc_now_naive()
 
     if user is not None:
         # Invalidate any unconsumed reset tokens for this account before issuing a new one.
@@ -385,7 +388,7 @@ def reset_password(payload: schemas.ResetPasswordRequest, request: Request, db: 
         raise HTTPException(status_code=400, detail=str(exc))
 
     token_hash = hash_reset_token(raw_token)
-    now_utc = datetime.utcnow()
+    now_utc = utc_now_naive()
 
     token_record = (
         db.query(models.PasswordResetTokenModel)
@@ -516,7 +519,7 @@ def get_dashboard(
     spray_safe = weather.spray_safe if weather else True
 
     dynamic_alerts = []
-    now_utc = datetime.utcnow()
+    now_utc = utc_now_naive()
     if fields:
         if weather and weather.wind_speed_kmh > 15.0:
             dynamic_alerts.append({
@@ -747,7 +750,7 @@ def create_field(
         crop_type=field_in.crop_type,
         soil_type=field_in.soil_type or "Loam",
         area_acres=field_in.area_acres,
-        sowing_date=field_in.sowing_date or datetime.utcnow().strftime("%Y-%m-%d"),
+        sowing_date=field_in.sowing_date or utc_now_naive().strftime("%Y-%m-%d"),
         status="Healthy",
         latitude=field_in.latitude,
         longitude=field_in.longitude,
@@ -755,7 +758,7 @@ def create_field(
         land_validation_status=validation["status"],
         land_validation_confidence=validation["confidence_level"],
         land_validation_score=validation.get("suitability_score"),
-        land_validated_at=datetime.utcnow(),
+        land_validated_at=utc_now_naive(),
         land_validation_summary=validation["farmer_message"],
         land_validation_sources_json=json.dumps(validation.get("data_sources_used") or []),
     )
@@ -902,7 +905,7 @@ def update_field(
         LandValidationService.apply_validation_to_field(field, validation, db)
         return field
 
-    field.updated_at = datetime.utcnow()
+    field.updated_at = utc_now_naive()
     db.commit()
     db.refresh(field)
     return field
@@ -961,7 +964,7 @@ def get_field_satellite_health(
         return schemas.SatelliteRecordSchema(
             id=0,
             field_id=field_id,
-            recorded_date=datetime.utcnow().strftime("%Y-%m-%d"),
+            recorded_date=utc_now_naive().strftime("%Y-%m-%d"),
             ndvi_value=None,
             ndwi_value=None,
             chlorophyll_spad=None,
@@ -1036,7 +1039,7 @@ def get_field_satellite_health(
         return schemas.SatelliteRecordSchema(
             id=record.id if record else 0,
             field_id=field_id,
-            recorded_date=acq_date or datetime.utcnow().strftime("%Y-%m-%d"),
+            recorded_date=acq_date or utc_now_naive().strftime("%Y-%m-%d"),
             ndvi_value=None,
             ndwi_value=None,
             chlorophyll_spad=None,
@@ -1057,7 +1060,7 @@ def get_field_satellite_health(
         record = models.SatelliteRecordModel(field_id=field_id)
         db.add(record)
 
-    record.recorded_date = acq_date or datetime.utcnow().strftime("%Y-%m-%d")
+    record.recorded_date = acq_date or utc_now_naive().strftime("%Y-%m-%d")
     record.ndvi_value = ndvi
     record.ndwi_value = ndwi
     record.chlorophyll_spad = info["chlorophyll_spad"]
@@ -1321,7 +1324,7 @@ def get_current_weather(
         f"({loc_name}: {temp_val:.1f}°C, Wind {wind_val:.1f} km/h, Humidity {humid_val:.0f}%)"
     )
     weather_db.data_source = live_weather.get("source") or live_weather.get("attribution") or "Open-Meteo High-Resolution NWP"
-    weather_db.updated_at = datetime.utcnow()
+    weather_db.updated_at = utc_now_naive()
     db.commit()
     db.refresh(weather_db)
 
@@ -1584,7 +1587,7 @@ def get_mandi_rates(commodity: Optional[str] = None, db: Session = Depends(get_d
             modal_price=float(mkt.get("modal_price_per_quintal") or 0.0),
             price_unit="INR / Quintal (Reference)",
             trend_pct=0.0,
-            recorded_date=str(mkt.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+            recorded_date=str(mkt.get("timestamp") or utc_now_naive().strftime("%Y-%m-%d"))[:10],
         )
     ]
 
@@ -1607,7 +1610,7 @@ def get_commodity_mandi_rates(commodity: str, db: Session = Depends(get_db)):
             modal_price=float(mkt.get("modal_price_per_quintal") or 0.0),
             price_unit="INR / Quintal (Reference)",
             trend_pct=0.0,
-            recorded_date=str(mkt.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+            recorded_date=str(mkt.get("timestamp") or utc_now_naive().strftime("%Y-%m-%d"))[:10],
         )
     ]
 
@@ -1693,7 +1696,7 @@ def add_expense(
         category=expense_in.category,
         amount=expense_in.amount,
         notes=expense_in.notes,
-        expense_date=expense_in.expense_date or datetime.utcnow().strftime("%Y-%m-%d")
+        expense_date=expense_in.expense_date or utc_now_naive().strftime("%Y-%m-%d")
     )
     db.add(new_expense)
     db.commit()
@@ -1740,7 +1743,7 @@ def create_drawn_field(
         db=db,
     )
 
-    actual_sowing = sowing_date if isinstance(sowing_date, str) else datetime.utcnow().strftime("%Y-%m-%d")
+    actual_sowing = sowing_date if isinstance(sowing_date, str) else utc_now_naive().strftime("%Y-%m-%d")
     actual_crop = crop_type if isinstance(crop_type, str) else "Paddy (Rice)"
     actual_soil = soil_type if isinstance(soil_type, str) else "Loam"
 
@@ -1758,7 +1761,7 @@ def create_drawn_field(
         land_validation_status=validation["status"],
         land_validation_confidence=validation["confidence_level"],
         land_validation_score=validation.get("suitability_score"),
-        land_validated_at=datetime.utcnow(),
+        land_validated_at=utc_now_naive(),
         land_validation_summary=validation["farmer_message"],
         land_validation_sources_json=json.dumps(validation.get("data_sources_used") or []),
     )
@@ -1866,7 +1869,7 @@ def get_field_sowing_recommendation(
         },
         result_type=ContractResultType.SCIENTIFICALLY_CALCULATED,
         data_source=rec.get("authoritative_source") or "ICAR & TNAU Sowing Guide",
-        observation_date=datetime.utcnow().strftime("%Y-%m-%d"),
+        observation_date=utc_now_naive().strftime("%Y-%m-%d"),
         prediction_horizon=f"{actual_season} sowing cycle",
         geographic_resolution=f"Field parcel ({area_ha:.2f} ha) / ICAR regional varieties",
         confidence_level="MODERATE" if "Not In Seed Database" not in (rec.get("crop_name") or "") else "LOW",
@@ -2209,7 +2212,7 @@ def download_and_process_bhoonidhi_product(
         mean_ndmi = ndmi_info.get("mean")
 
         sat_record = models.SatelliteRecordModel(field_id=field_id)
-        acq_date = meta.get("acquisition_date") or datetime.utcnow().strftime("%Y-%m-%d")
+        acq_date = meta.get("acquisition_date") or utc_now_naive().strftime("%Y-%m-%d")
         sat_record.recorded_date = str(acq_date)[:10]
         sat_record.ndvi_value = mean_ndvi
         sat_record.ndwi_value = mean_ndmi
@@ -2322,7 +2325,7 @@ def get_mandi_prices(
                 result=prices[0],
                 result_type=ContractResultType.OBSERVED,
                 data_source="AGMARKNET / data.gov.in APMC Feed",
-                observation_date=str((prices[0] or {}).get("arrival_date") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+                observation_date=str((prices[0] or {}).get("arrival_date") or utc_now_naive().strftime("%Y-%m-%d"))[:10],
                 prediction_horizon="Current verified wholesale clearing quote",
                 geographic_resolution=f"{district or state or 'India'} APMC market",
                 confidence_level="HIGH",
@@ -2375,7 +2378,7 @@ def _refresh_device_record(
     device.device_name = request.device_name or device.device_name
     device.app_version = request.app_version or device.app_version
     device.is_active = True
-    device.updated_at = datetime.utcnow()
+    device.updated_at = utc_now_naive()
     db.commit()
     db.refresh(device)
     return schemas.DeviceRegisterResponse(
@@ -2420,8 +2423,8 @@ def register_device_token(
         device_name=request.device_name or "Android Device",
         app_version=request.app_version or "1.0.0",
         is_active=True,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow()
+        created_at=utc_now_naive(),
+        updated_at=utc_now_naive()
     )
     try:
         db.add(new_device)
@@ -2463,7 +2466,7 @@ def unregister_device_token(
         return {"status": "not_found", "message": "Device token not associated with current user."}
 
     device.is_active = False
-    device.updated_at = datetime.utcnow()
+    device.updated_at = utc_now_naive()
     db.commit()
 
     return {"status": "deactivated", "message": "Device token deactivated successfully."}
@@ -2492,11 +2495,11 @@ def update_notification_preferences(
     """
     pref = get_or_create_user_preferences(user.id, db)
 
-    for field, value in update_data.dict(exclude_unset=True).items():
+    for field, value in update_data.model_dump(exclude_unset=True).items():
         if value is not None:
             setattr(pref, field, value)
 
-    pref.updated_at = datetime.utcnow()
+    pref.updated_at = utc_now_naive()
     db.commit()
     db.refresh(pref)
     return pref
@@ -2594,7 +2597,7 @@ def mark_all_notifications_as_read(
     """
     Mark all unread notifications for current farmer as read.
     """
-    now = datetime.utcnow()
+    now = utc_now_naive()
     updated_count = db.query(models.NotificationEventModel).filter(
         models.NotificationEventModel.user_id == user.id,
         models.NotificationEventModel.is_read == False
@@ -2749,7 +2752,7 @@ def mark_notification_as_read(
         raise HTTPException(status_code=403, detail="Access denied: Cannot update another farmer's notification.")
 
     ev.is_read = True
-    ev.read_at = datetime.utcnow()
+    ev.read_at = utc_now_naive()
     db.commit()
 
     return {"status": "success", "id": ev.id, "is_read": True}
@@ -2921,7 +2924,7 @@ def submit_farmer_observation(
             detail=f"Unsupported observation_type '{obs_type}'. Allowed: {', '.join(sorted(_VALID_OBS_TYPES))}",
         )
 
-    rec_dt = datetime.utcnow()
+    rec_dt = utc_now_naive()
     if obs_in.recorded_at:
         try:
             rec_dt = datetime.fromisoformat(obs_in.recorded_at.replace("Z", "+00:00")).replace(tzinfo=None)
@@ -3196,7 +3199,7 @@ def get_ml_crop_recommendation(
         },
         result_type=ContractResultType.ML_PREDICTED if ml_active else ContractResultType.RULE_BASED,
         data_source="ICRISAT District Climate Regimes + NASA POWER + Parcel Soil",
-        observation_date=datetime.utcnow().strftime("%Y-%m-%d"),
+        observation_date=utc_now_naive().strftime("%Y-%m-%d"),
         prediction_horizon="Seasonal climate-suitability envelope",
         geographic_resolution="District climate regime (~50 km); not plot lab assay",
         model_name=res.get("model_name") if ml_active else None,
@@ -3248,7 +3251,7 @@ def get_ml_weather_risks(
         result=res.get("predictions"),
         result_type=ContractResultType.ML_PREDICTED if ml_active else ContractResultType.REANALYSIS_ESTIMATED,
         data_source=wx.get("source") or "Open-Meteo NWP + ERA5 Agricultural Risk Models",
-        observation_date=str(wx.get("timestamp") or datetime.utcnow().strftime("%Y-%m-%d"))[:10],
+        observation_date=str(wx.get("timestamp") or utc_now_naive().strftime("%Y-%m-%d"))[:10],
         prediction_horizon="Next 48h heat/rain, next-morning spray, and 7d-14d moisture risk",
         geographic_resolution="~10 km NWP / ERA5 grid",
         model_name=first_pred.get("model_name") if ml_active else None,

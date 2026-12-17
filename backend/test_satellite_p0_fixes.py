@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 import sys
 import os
+from time_utils import utc_now_naive
 
 # Ensure backend root is on Python path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -270,7 +271,7 @@ class TestDashboardNullAggregation(unittest.TestCase):
             latitude=10.787,
             longitude=79.1378,
             boundary=None,
-            updated_at=datetime.utcnow(),
+            updated_at=utc_now_naive(),
         )
         mock_weather = SimpleNamespace(
             id=1,

@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import os
 import sys
 from datetime import datetime, timedelta
+from time_utils import utc_now_naive
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -116,7 +117,7 @@ class TestFCMRealIntegration(unittest.TestCase):
         user = self.db.query(models.UserModel).first()
         self.assertIsNotNone(user, "User required in database for test")
 
-        ts = int(datetime.utcnow().timestamp())
+        ts = int(utc_now_naive().timestamp())
         tok1 = f"multi_tok_phone_{ts}"
         tok2 = f"multi_tok_tablet_{ts}"
 
@@ -147,7 +148,7 @@ class TestFCMRealIntegration(unittest.TestCase):
                 soil_type="Clay Loam",
                 latitude=10.78,
                 longitude=79.13,
-                sowing_date=(datetime.utcnow() - timedelta(days=20)).strftime("%Y-%m-%d")
+                sowing_date=(utc_now_naive() - timedelta(days=20)).strftime("%Y-%m-%d")
             )
             self.db.add(field)
             self.db.commit()
@@ -168,7 +169,7 @@ class TestFCMRealIntegration(unittest.TestCase):
                 "reason": "Test multi-device dispatch",
                 "source": "GeoPulse Test Suite",
                 "confidence": "High (99%)",
-                "expires_at": datetime.utcnow() + timedelta(hours=2)
+                "expires_at": utc_now_naive() + timedelta(hours=2)
             }]
             res = evaluate_user_fields(user.id, self.db, target_field_id=field.id, bypass_quiet_hours=True)
 
@@ -190,7 +191,7 @@ class TestFCMRealIntegration(unittest.TestCase):
     def test_05_stale_token_deactivation(self):
         """Verify that when an FCM delivery returns status 'unregistered', the device token is deactivated."""
         user = self.db.query(models.UserModel).first()
-        ts = int(datetime.utcnow().timestamp())
+        ts = int(utc_now_naive().timestamp())
         stale_tok = f"stale_fcm_tok_{ts}"
 
         stale_dev = models.DeviceTokenModel(
@@ -222,7 +223,7 @@ class TestFCMRealIntegration(unittest.TestCase):
                 "reason": "Test deactivation logic",
                 "source": "GeoPulse Test Suite",
                 "confidence": "High (99%)",
-                "expires_at": datetime.utcnow() + timedelta(hours=2)
+                "expires_at": utc_now_naive() + timedelta(hours=2)
             }]
             mock_send.return_value = {
                 "status": "unregistered",
@@ -438,7 +439,7 @@ class TestFCMRealIntegration(unittest.TestCase):
 
     def test_09_multicast_scheduler_delivery_persistence_and_cleanup(self):
         """Verify scheduler uses multicast for multiple devices, persists delivery status, and deactivates invalid tokens."""
-        ts = int(datetime.utcnow().timestamp()) + 100
+        ts = int(utc_now_naive().timestamp()) + 100
         user = models.UserModel(
             email=f"fcm_multi_{ts}@geopulse.test",
             full_name="Multicast Farmer",

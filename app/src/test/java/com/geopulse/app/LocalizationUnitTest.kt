@@ -140,4 +140,16 @@ class LocalizationUnitTest {
         assertEquals("₹2450 / குவின்டால்", GeoLanguageManager.formatPrice(2450.0))
         assertEquals("50.0 கிலோ", GeoLanguageManager.formatWeightKg(50.0))
     }
+
+    @Test
+    fun testInteractiveControlBilingualAccessibilityLabels() {
+        GeoLanguageManager.currentLanguage = "en"
+        assertEquals("Show password", GeoLanguageManager.t("Show password", "கடவுச்சொல்லைக் காட்டு"))
+        assertEquals("Back", GeoLanguageManager.t("Back", "பின்செல்"))
+
+        GeoLanguageManager.currentLanguage = "ta"
+        assertEquals("கடவுச்சொல்லைக் காட்டு", GeoLanguageManager.t("Show password", "கடவுச்சொல்லைக் காட்டு"))
+        assertEquals("பின்செல்", GeoLanguageManager.t("Back", "பின்செல்"))
+        assertEquals("வேளாண் ஆலோசனை கேட்க", GeoLanguageManager.t("Ask AI Agronomist", "வேளாண் ஆலோசனை கேட்க"))
+    }
 }

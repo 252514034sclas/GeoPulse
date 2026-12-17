@@ -164,4 +164,36 @@ class SecondaryScreenDataHonestyTest {
         assertTrue(features[1].asJsonObject.has("geometry"))
         assertTrue(features[1].asJsonObject.get("geometry").isJsonNull)
     }
+
+    @Test
+    fun testZeroAreaAndTamilYieldWorkabilityFormatting() {
+        val zeroAreaTamilYield = SecondaryScreenHelper.evaluateYieldEstimate(
+            cropType = "Paddy",
+            areaAcres = 0.0,
+            sowingDate = null,
+            ndviValue = null,
+            expectedYieldRange = "5.0 - 5.8 tonnes/ha",
+            stageLabel = null,
+            daysToHarvest = null,
+            progressPct = null,
+            isTamil = true,
+            daysAfterSowing = 45
+        )
+        assertTrue("Tamil yield headline must retain zero-area indicator safely", zeroAreaTamilYield.headline.contains("0 ஏக்கர்"))
+        assertTrue(zeroAreaTamilYield.headline.contains("மாதிரி மதிப்பீடு"))
+        assertEquals("கிடைக்கவில்லை", zeroAreaTamilYield.progressDisplay)
+        assertEquals("கிடைக்கவில்லை", zeroAreaTamilYield.harvestInDisplay)
+
+        val unavailTamilWorkability = SecondaryScreenHelper.evaluateFieldWorkability(
+            cropType = "Paddy",
+            moisturePct = null,
+            isSafeNow = null,
+            windKmh = null,
+            weatherVerdict = null,
+            isTamil = true
+        )
+        assertEquals("UNAVAILABLE", unavailTamilWorkability.statusTier)
+        assertEquals("கிடைக்கவில்லை", unavailTamilWorkability.moistureDisplay)
+        assertEquals("கிடைக்கவில்லை", unavailTamilWorkability.windDisplay)
+    }
 }

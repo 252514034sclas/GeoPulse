@@ -2,10 +2,11 @@ import os
 import sys
 import json
 import httpx
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utc_now_naive
 
 bbox = [80.202, 13.061, 80.210, 13.068]
-end_date = datetime.utcnow()
+end_date = utc_now_naive()
 start_date = end_date - timedelta(days=60)
 
 payload = {

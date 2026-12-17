@@ -540,6 +540,9 @@ fun FullGisMapTab(
     val liveArea = remember(drawnGeoPoints.size) {
         GeospatialMath.calculateGeodesicArea(drawnGeoPoints.toList())
     }
+    val livePerimeterMeters = remember(drawnGeoPoints.size) {
+        GeospatialMath.calculatePerimeterMeters(drawnGeoPoints.toList())
+    }
     val hasDrawSelfIntersection = remember(drawnGeoPoints.size) {
         GeospatialMath.hasSelfIntersection(drawnGeoPoints.toList())
     }
@@ -721,7 +724,7 @@ fun FullGisMapTab(
                                                 color = if (hasDrawSelfIntersection) RedAccent.copy(alpha = 0.25f) else EmeraldPrimary.copy(alpha = 0.25f)
                                             ) {
                                                 Text(
-                                                    text = if (hasDrawSelfIntersection) "Crossing Lines" else "Area: ${GeospatialMath.formatAreaPair(liveArea.areaHectares, liveArea.areaAcres)}",
+                                                    text = if (hasDrawSelfIntersection) "Crossing Lines" else "Area: ${GeospatialMath.formatAreaPair(liveArea.areaHectares, liveArea.areaAcres)} · ${livePerimeterMeters.toInt()} m",
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,

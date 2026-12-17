@@ -21,7 +21,7 @@ Covers all mandatory test scenarios deterministically in CI (and optional live s
 
 import os
 import unittest
-from datetime import datetime
+from time_utils import utc_now_naive
 from unittest.mock import patch
 
 os.environ.setdefault(
@@ -96,7 +96,7 @@ class TestLandValidationAndBuildingDetection(unittest.TestCase):
         models.Base.metadata.create_all(bind=engine)
         cls._client_ctx = TestClient(app)
         cls.client = cls._client_ctx.__enter__()
-        ts = int(datetime.utcnow().timestamp() * 1000)
+        ts = int(utc_now_naive().timestamp() * 1000)
 
         res_a = cls.client.post(
             "/api/v1/auth/register",
@@ -455,6 +455,83 @@ class TestLandValidationAndBuildingDetection(unittest.TestCase):
         )
         self.assertEqual(ask.status_code, 200)
         self.assertTrue(ask.json()["suitability_blocked"])
+
+    def test_14_commercial_warehouse_complex_rejected(self):
+        with self._mock_providers(
+            _osm_ok(
+                building_count=2,
+                major_building_count=2,
+                building_coverage_pct=52.0,
+                major_building_coverage_pct=52.0,
+                non_agri_landuse_pct=75.0,
+                landuse_tags=["commercial"],
+            ),
+            _wc_ok(built_up_pct=88.0, cropland_pct=2.0),
+            _s2_ok(mean_ndvi=0.11, mean_ndbi=0.29, vegetated_pixel_pct=4.0, impervious_spectral_pct=82.0),
+        ):
+            res = LandValidationService.validate_parcel(boundary_wkt=URBAN_WKT)
+        self.assertEqual(res["status"], "BUILT_UP")
+        self.assertFalse(res["can_register"])
+
+    def test_15_orchard_with_minor_shed_and_trees_accepted(self):
+        with self._mock_providers(
+            _osm_ok(
+                building_count=1,
+                major_building_count=0,
+                minor_farm_structures_count=1,
+                building_coverage_pct=1.8,
+                major_building_coverage_pct=0.0,
+                agri_landuse_pct=92.0,
+                landuse_tags=["orchard"],
+            ),
+            _wc_ok(cropland_pct=22.0, tree_pct=72.0, built_up_pct=0.0),
+            _s2_ok(mean_ndvi=0.68, mean_ndbi=-0.30, vegetated_pixel_pct=91.0),
+        ):
+            res = LandValidationService.validate_parcel(boundary_wkt=FARM_WKT)
+        self.assertEqual(res["status"], "AGRICULTURAL")
+        self.assertTrue(res["is_agricultural_valid"])
+
+    def test_16_labeled_agricultural_vs_urban_benchmark_precision_recall(self):
+        """Offline 15-parcel benchmark calibrating LandValidationService agricultural vs built-up separation."""
+        benchmark_cases = [
+            # (expected_accept: bool, osm, wc, s2)
+            (True, _osm_ok(agri_landuse_pct=90.0), _wc_ok(cropland_pct=92.0), _s2_ok(mean_ndvi=0.72, mean_ndbi=-0.32)),
+            (True, _osm_ok(minor_farm_structures_count=1, building_count=1, building_coverage_pct=1.5), _wc_ok(cropland_pct=84.0), _s2_ok(mean_ndvi=0.64, mean_ndbi=-0.25)),
+            (True, _osm_ok(agri_landuse_pct=85.0, landuse_tags=["orchard"]), _wc_ok(tree_pct=75.0, cropland_pct=18.0), _s2_ok(mean_ndvi=0.70, mean_ndbi=-0.28)),
+            (True, _osm_ok(agri_landuse_pct=88.0), _wc_ok(cropland_pct=80.0, grass_shrub_pct=12.0), _s2_ok(mean_ndvi=0.45, mean_ndbi=-0.18)),
+            (True, _osm_ok(agri_landuse_pct=95.0), _wc_ok(cropland_pct=70.0, bare_pct=25.0), _s2_ok(mean_ndvi=0.35, mean_ndbi=-0.10)),
+            (True, _osm_ok(minor_farm_structures_count=2, building_count=2, building_coverage_pct=2.2), _wc_ok(cropland_pct=88.0), _s2_ok(mean_ndvi=0.62, mean_ndbi=-0.22)),
+            (True, _osm_ok(agri_landuse_pct=80.0), _wc_ok(cropland_pct=94.0), _s2_ok(mean_ndvi=0.78, mean_ndbi=-0.36)),
+            (False, _osm_ok(building_count=5, major_building_count=5, building_coverage_pct=48.0, major_building_coverage_pct=48.0), _wc_ok(built_up_pct=90.0), _s2_ok(mean_ndvi=0.10, mean_ndbi=0.25)),
+            (False, _osm_ok(building_count=3, major_building_count=3, building_coverage_pct=65.0, major_building_coverage_pct=65.0, non_agri_landuse_pct=90.0), _wc_ok(built_up_pct=92.0), _s2_ok(mean_ndvi=0.08, mean_ndbi=0.31)),
+            (False, _osm_ok(building_count=2, major_building_count=2, building_coverage_pct=55.0, major_building_coverage_pct=55.0, landuse_tags=["industrial"]), _wc_ok(built_up_pct=85.0), _s2_ok(mean_ndvi=0.12, mean_ndbi=0.27)),
+            (False, _osm_ok(non_agri_landuse_pct=80.0, landuse_tags=["parking"]), _wc_ok(built_up_pct=86.0), _s2_ok(mean_ndvi=0.09, mean_ndbi=0.22, impervious_spectral_pct=78.0)),
+            (False, _osm_ok(building_count=4, major_building_count=4, building_coverage_pct=36.0, major_building_coverage_pct=36.0), _wc_ok(built_up_pct=52.0, cropland_pct=35.0), _s2_ok(mean_ndvi=0.32, mean_ndbi=0.08)),
+            (False, _osm_ok(building_count=6, major_building_count=6, building_coverage_pct=62.0, major_building_coverage_pct=62.0), _wc_ok(built_up_pct=88.0), _s2_ok(mean_ndvi=0.14, mean_ndbi=0.24)),
+            (False, _osm_ok(non_agri_landuse_pct=95.0, landuse_tags=["commercial"]), _wc_ok(built_up_pct=91.0), _s2_ok(mean_ndvi=0.11, mean_ndbi=0.30)),
+            (False, _osm_ok(building_count=3, major_building_count=3, building_coverage_pct=40.0, major_building_coverage_pct=40.0), _wc_ok(built_up_pct=60.0, tree_pct=20.0), _s2_ok(mean_ndvi=0.26, mean_ndbi=0.12)),
+        ]
+        tp = fp = tn = fn = 0
+        for expected_accept, osm, wc, s2 in benchmark_cases:
+            wkt_use = FARM_WKT if expected_accept else URBAN_WKT
+            with self._mock_providers(osm, wc, s2):
+                res = LandValidationService.validate_parcel(boundary_wkt=wkt_use)
+            predicted_accept = bool(res["can_register"])
+            if expected_accept and predicted_accept:
+                tp += 1
+            elif not expected_accept and predicted_accept:
+                fp += 1
+            elif not expected_accept and not predicted_accept:
+                tn += 1
+            else:
+                fn += 1
+
+        precision = tp / max(1, tp + fp)
+        recall = tp / max(1, tp + fn)
+        self.assertEqual(fp, 0, "Zero false-positive built-up approvals allowed on labeled benchmark")
+        self.assertGreaterEqual(precision, 1.0)
+        self.assertGreaterEqual(recall, 0.95)
+        self.assertEqual(tp + fp + tn + fn, 15)
 
 
 if __name__ == "__main__":

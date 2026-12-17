@@ -1,9 +1,10 @@
 import os
 import time
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Dict, Any, Optional, List
 import httpx
+from time_utils import utc_now_naive
 
 logger = logging.getLogger("geopulse.copernicus")
 
@@ -91,7 +92,7 @@ class CopernicusSentinelAdapter:
         if cached_measured is not None:
             return cached_measured
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         start_date = (now - timedelta(days=60)).strftime("%Y-%m-%d")
         end_date = now.strftime("%Y-%m-%d")
 
@@ -152,7 +153,7 @@ class CopernicusSentinelAdapter:
                             "sensor": "MSI (MultiSpectral Instrument)",
                             "scene_id": feature.get("id"),
                             "acquisition_time": acq_time,
-                            "processing_timestamp": datetime.utcnow().isoformat() + "Z",
+                            "processing_timestamp": utc_now_naive().isoformat() + "Z",
                             "raster_extraction_mode": "STAC_SCENE_CATALOG_METADATA_ONLY",
                             "spatial_resolution_meters": 10.0,
                             "cloud_cover_pct": round(cloud_cover, 2) if cloud_cover is not None else None,
@@ -268,7 +269,7 @@ class CopernicusSentinelAdapter:
         if cached_measured is not None:
             return cached_measured
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         start_date = (now - timedelta(days=days_back)).strftime("%Y-%m-%d")
         end_date = now.strftime("%Y-%m-%d")
 

@@ -13,6 +13,7 @@ import unittest
 import sys
 import os
 from datetime import datetime, timezone, timedelta
+from time_utils import utc_now_naive
 from typing import Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -77,7 +78,7 @@ class TestProductionDeliveryClosure(unittest.TestCase):
                     deduplication_key=event_key,
                     title_en="CI scheduler recovery seed",
                     message_en="Test-only event used to verify scheduler state recovery.",
-                    created_at=datetime.utcnow(),
+                    created_at=utc_now_naive(),
                 ))
             db.commit()
         finally:
@@ -151,7 +152,7 @@ class TestProductionDeliveryClosure(unittest.TestCase):
     # 2. Device FCM Token Lifecycle & Ownership Transfer
     # --------------------------------------------------------------------------
     def test_device_token_lifecycle_and_ownership(self):
-        ts = int(datetime.utcnow().timestamp())
+        ts = int(utc_now_naive().timestamp())
         test_token = f"fcm_test_token_{ts}"
 
         # Get or create 2 test users
@@ -267,7 +268,7 @@ class TestProductionDeliveryClosure(unittest.TestCase):
         if not user:
             return
 
-        now_utc = datetime.utcnow()
+        now_utc = utc_now_naive()
         # Create an expired event
         expired_event = models.NotificationEventModel(
             user_id=user.id,

@@ -13,6 +13,7 @@ coordinates, stale caches, and complete external API outages:
 
 import os
 import unittest
+from time_utils import utc_now_naive
 from unittest import mock
 
 os.environ.setdefault("SECRET_KEY", "geopulse-ci-test-only-random-signing-secret-2026")
@@ -34,7 +35,7 @@ class TestZeroEmptyIntelligence(unittest.TestCase):
 
         from datetime import datetime
 
-        ts = int(datetime.utcnow().timestamp() * 1000)
+        ts = int(utc_now_naive().timestamp() * 1000)
         r_a = cls.client.post(
             "/api/v1/auth/register",
             json={

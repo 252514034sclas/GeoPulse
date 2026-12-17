@@ -1,6 +1,7 @@
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utc_now_naive
 from unittest.mock import patch
 
 # These credentials are test-only and are never used outside this process.
@@ -70,7 +71,7 @@ class TestIntelligentNotifications(unittest.TestCase):
         cls.client = cls._client_context.__enter__()
 
         # Farmer A (English)
-        ts = int(datetime.utcnow().timestamp())
+        ts = int(utc_now_naive().timestamp())
         cls.user_a_email = f"farmer_a_{ts}@geopulse.test"
         cls.user_a_password = "SecurePassword2026!"
         reg_a = cls.client.post("/api/v1/auth/register", json={
@@ -106,7 +107,7 @@ class TestIntelligentNotifications(unittest.TestCase):
                 "name": "North Paddy Parcel",
                 "crop_type": "Paddy (Rice)",
                 "boundary_wkt": "POLYGON((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))",
-                "sowing_date": (datetime.utcnow() - timedelta(days=22)).strftime("%Y-%m-%d")  # DAS 22: Active tillering
+                "sowing_date": (utc_now_naive() - timedelta(days=22)).strftime("%Y-%m-%d")  # DAS 22: Active tillering
             }, headers=cls.headers_a)
             assert field_a_res.status_code in [200, 201], f"Field A create failed: {field_a_res.text}"
             cls.field_a_id = field_a_res.json()["id"]
@@ -115,7 +116,7 @@ class TestIntelligentNotifications(unittest.TestCase):
                 "name": "East Cotton Field",
                 "crop_type": "Cotton",
                 "boundary_wkt": "POLYGON((78.2580 9.9630, 78.2620 9.9630, 78.2620 9.9670, 78.2580 9.9670, 78.2580 9.9630))",
-                "sowing_date": (datetime.utcnow() - timedelta(days=35)).strftime("%Y-%m-%d")
+                "sowing_date": (utc_now_naive() - timedelta(days=35)).strftime("%Y-%m-%d")
             }, headers=cls.headers_b)
             assert field_b_res.status_code in [200, 201], f"Field B create failed: {field_b_res.text}"
             cls.field_b_id = field_b_res.json()["id"]

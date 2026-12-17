@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from time_utils import utc_now_naive
 from typing import Dict, Any, List
 
 class ProviderRegistry:
@@ -20,7 +20,7 @@ class ProviderRegistry:
         bhoonidhi_user = os.getenv("BHOONIDHI_USER_ID") or os.getenv("ISRO_BHOONIDHI_USERNAME")
         copernicus_id = os.getenv("COPERNICUS_CLIENT_ID") or os.getenv("COPERNICUS_CDSE_CLIENT_ID")
         agmarknet_key = os.getenv("AGMARKNET_API_KEY") or os.getenv("DATA_GOV_IN_API_KEY")
-        now_iso = datetime.utcnow().isoformat() + "Z"
+        now_iso = utc_now_naive().isoformat() + "Z"
 
         registry = [
             {

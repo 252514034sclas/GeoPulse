@@ -16,6 +16,7 @@ import unittest
 import sys
 import os
 from datetime import datetime, timezone, timedelta
+from time_utils import utc_now_naive
 from typing import Optional, Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -140,7 +141,7 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
             "is_cached": False,
             "is_model_forecast": True,
             "is_in_situ_observed": False,
-            "cached_at": (datetime.utcnow() - timedelta(hours=2)).isoformat()
+            "cached_at": (utc_now_naive() - timedelta(hours=2)).isoformat()
         }
         import unittest.mock as mock
         with mock.patch("httpx.Client.get", side_effect=Exception("Connection timeout")):
@@ -163,7 +164,7 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
             "is_cached": False,
             "is_model_forecast": True,
             "is_in_situ_observed": False,
-            "cached_at": (datetime.utcnow() - timedelta(hours=26)).isoformat()
+            "cached_at": (utc_now_naive() - timedelta(hours=26)).isoformat()
         }
         import unittest.mock as mock
         with mock.patch("httpx.Client.get", side_effect=Exception("Connection timeout")):
@@ -380,6 +381,40 @@ class TestWeatherAccuracyAndAlerts(unittest.TestCase):
         self.assertFalse(status["cloud_scheduler_operational"], "Cloud scheduler must report False pending production deployment")
         self.assertEqual(status["cloud_deployment_status"], "PENDING_PRODUCTION_INFRASTRUCTURE")
         self.assertIn(status["fcm_delivery_mode"], ("SIMULATION_MODE", "LIVE_HTTP_V1"))
+
+    def test_spray_window_hourly_humidity_shift_and_delta_t_evaluation(self):
+        from services.agricultural_prediction_engine import calculate_delta_t
+
+        # Stull (2011) Delta T: arid midday evaporation vs ideal morning humidity
+        _, delta_t_arid = calculate_delta_t(36.0, 24.0)
+        _, delta_t_ideal = calculate_delta_t(28.0, 62.0)
+        self.assertGreater(delta_t_arid, 10.0)
+        self.assertTrue(2.0 <= delta_t_ideal <= 8.0)
+
+        dry_shift = evaluate_spray_safety(
+            wind_kmh=8.0,
+            rain_prob_pct=5.0,
+            temp_c=31.0,
+            humidity_pct=28.0,
+            crop_type="Cotton",
+            operation_type="foliar_nutrient",
+            wind_gusts_kmh=10.0,
+        )
+        self.assertTrue(any("humidity" in c.lower() for c in dry_shift["cautions"]))
+        self.assertTrue(bool(dry_shift["verdict_ta"]))
+        self.assertTrue(len(dry_shift["recommended_hours"]) >= 1)
+
+        herbicide_gusts = evaluate_spray_safety(
+            wind_kmh=9.0,
+            rain_prob_pct=5.0,
+            temp_c=26.0,
+            humidity_pct=65.0,
+            crop_type="Corn",
+            operation_type="herbicide",
+            wind_gusts_kmh=16.0,
+        )
+        self.assertFalse(herbicide_gusts["is_safe_now"])
+        self.assertTrue(any("gust" in c.lower() for c in herbicide_gusts["cautions"]))
 
 
 if __name__ == "__main__":

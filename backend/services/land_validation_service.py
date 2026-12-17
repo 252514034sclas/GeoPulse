@@ -44,6 +44,7 @@ from shapely.ops import unary_union
 from sqlalchemy.orm import Session
 
 import models
+from time_utils import ensure_utc_aware, utc_now, utc_now_naive
 from services.geospatial_engine import GeospatialEngine
 from services.raster_processing_service import (
     PLANETARY_COMPUTER_STAC_URL,
@@ -1091,7 +1092,7 @@ class LandValidationService:
             missing_sources_json=json.dumps(validation_result.get("missing_or_unavailable_sources") or []),
             farmer_message=validation_result.get("farmer_message"),
             farmer_message_ta=validation_result.get("farmer_message_ta"),
-            validated_at=datetime.utcnow(),
+            validated_at=utc_now_naive(),
         )
         db.add(row)
         return row
@@ -1107,7 +1108,7 @@ class LandValidationService:
         field.land_validation_status = status
         field.land_validation_confidence = validation_result["confidence_level"]
         field.land_validation_score = validation_result.get("suitability_score")
-        field.land_validated_at = datetime.utcnow()
+        field.land_validated_at = utc_now_naive()
         field.land_validation_summary = validation_result["farmer_message"]
         field.land_validation_sources_json = json.dumps({
             "sources": validation_result.get("data_sources_used") or [],
@@ -1145,7 +1146,7 @@ class LandValidationService:
         status = (field.land_validation_status or "UNCERTAIN").upper()
         needs_recheck = force_refresh or status in ("UNCERTAIN", "UNAVAILABLE", None, "")
         if not needs_recheck and field.land_validated_at:
-            age = datetime.utcnow() - field.land_validated_at
+            age = utc_now() - ensure_utc_aware(field.land_validated_at)
             if age > timedelta(days=VALIDATION_RECHECK_DAYS):
                 needs_recheck = True
 

@@ -440,7 +440,206 @@ class AgriculturalKnowledgeService:
                 }
             ],
             "source": "ICAR - Sugarcane Breeding Institute (SBI) & TNAU Agritech Portal"
-        }
+        },
+        "pearl_millet": {
+            "display_name": "Pearl Millet (Bajra / Kambu)",
+            "botanical_name": "Pennisetum glaucum (L.) R. Br.",
+            "recommended_varieties": ["TNAU CO (Cu) 9", "CO 10", "ICMV 221", "HHB 67 Improved"],
+            "variety_profiles": [
+                {
+                    "name": "TNAU CO (Cu) 9 / CO 10",
+                    "season": "Kharif (Adipattam) & Irrigated Summer",
+                    "duration": "75–85 days",
+                    "soil_fit": "Well-drained red sandy loam and light black soils",
+                    "water_need": "Highly drought-resilient; avoid standing water",
+                    "why_choose": "High grain and green fodder yield with downy mildew tolerance."
+                },
+                {
+                    "name": "ICMV 221 / HHB 67 Improved",
+                    "season": "Dryland Kharif & Marginal Rainfall Areas",
+                    "duration": "68–75 days",
+                    "soil_fit": "Light-textured sandy to medium loam soils",
+                    "water_need": "Minimal water demand; thrives in 300–500 mm seasonal rainfall",
+                    "why_choose": "Extra-early maturity escapes terminal dry spells in rainfed tracts."
+                }
+            ],
+            "recommended_seed_rate_kg_ha": 5.0,
+            "sowing_windows": {
+                "Kharif Rainfed": "June 15 – July 31",
+                "Rabi (Rainfed)": "September 15 – October 15",
+                "Summer Irrigated": "February 1 – March 10"
+            },
+            "npk_recommendation_kg_ha": {
+                "total_n": 80.0,
+                "total_p": 40.0,
+                "total_k": 40.0,
+                "split_schedule": "Basal: apply half nitrogen with full phosphorus and potash at sowing (40:20:0 total for low-rainfall rainfed tracts). Top-dress the remaining nitrogen split around 25–30 days after sowing in damp soil.",
+                "plain_farmer_schedule": [
+                    {"stage": "At Sowing (Basal)", "timing": "Day 0", "what_to_do": "Apply all phosphorus (DAP) and potash (MOP) with half of the urea before sowing."},
+                    {"stage": "Tillering Split", "timing": "25–30 days after sowing", "what_to_do": "Apply remaining urea along rows after weeding when topsoil has moisture."}
+                ]
+            },
+            "critical_irrigation_stages": [
+                {"stage": "Crown Root & Tillering", "days": "20–25 DAS", "water_need": "One light irrigation improves fertile earheads in dry spells"},
+                {"stage": "Boot Leaf & Earhead Emergence", "days": "40–50 DAS", "water_need": "Most sensitive moisture stage for panicle exsertion and pollination"},
+                {"stage": "Grain Filling", "days": "55–65 DAS", "water_need": "Maintain soil moisture during milk-to-dough grain stage"}
+            ],
+            "common_pests": [
+                {
+                    "pest_name": "Downy Mildew (Sclerospora graminicola)",
+                    "local_name": "Saambal Noi / Green Ear",
+                    "damage_symptoms": "Pale yellow streaking at base of young leaves transforming earheads into twisted leafy green structures.",
+                    "field_scouting": "Inspect 20 random seedlings 15–30 days after sowing for chlorotic leaf streaks or malformed panicles.",
+                    "non_chemical_ipm": "Use tolerant hybrids (CO (Cu) 9 / CO 10), treat seed with approved Trichoderma/bio-agents before sowing, rogue and destroy infected seedlings early, and rotate with pulses or sesame.",
+                    "chemical_precaution_only": "Escalate only if symptomatic incidence crosses local KVK threshold in nursery/early field. Consult KVK (1800-180-1551) for a currently registered seed/foliar fungicide, avoid toxic restricted chemicals, and wear full PPE.",
+                    "ipm_management": "Plant resistant TNAU cultivars, rogue early symptomatic plants, rotate with pulses, and consult local KVK before any chemical intervention."
+                }
+            ],
+            "source": "TNAU Agritech Portal — Millets (Cumbu) & ICAR-AICRP on Pearl Millet"
+        },
+        "sorghum": {
+            "display_name": "Sorghum (Jowar / Cholam)",
+            "botanical_name": "Sorghum bicolor (L.) Moench",
+            "recommended_varieties": ["TNAU CO 30", "CO 32", "K 12", "CSV 20"],
+            "variety_profiles": [
+                {
+                    "name": "TNAU CO 30 / CO 32",
+                    "season": "Thai & Chithirai Irrigated / Kharif",
+                    "duration": "95–105 days",
+                    "soil_fit": "Red loam, black cotton, and well-drained alluvial soils",
+                    "water_need": "Needs 3–4 light irrigations at seedling, flowering, and grain fill",
+                    "why_choose": "High white-grain quality with strong stalk strength and moderate shoot-fly tolerance."
+                }
+            ],
+            "recommended_seed_rate_kg_ha": 12.0,
+            "sowing_windows": {
+                "Kharif (Rainfed)": "June 15 – July 20",
+                "Rabi (Purattasi)": "September 15 – October 30",
+                "Summer Irrigated": "January 15 – February 28"
+            },
+            "npk_recommendation_kg_ha": {
+                "total_n": 90.0,
+                "total_p": 45.0,
+                "total_k": 45.0,
+                "split_schedule": "Basal: half nitrogen + full phosphorus and potash at sowing. Top-dress remaining half nitrogen at 25–30 days after sowing after hand/inter-row weeding.",
+                "plain_farmer_schedule": [
+                    {"stage": "At Sowing (Basal)", "timing": "Day 0", "what_to_do": "Mix half of the urea plus all DAP and Potash cleanly below/beside seed furrows."},
+                    {"stage": "Vegetative Top-Dress", "timing": "25–30 days after sowing", "what_to_do": "Spread second urea half after first weeding in damp soil."}
+                ]
+            },
+            "critical_irrigation_stages": [
+                {"stage": "Seedling Establishment", "days": "15–20 DAS", "water_need": "Light irrigation prevents moisture stress and reduces shoot-fly damage"},
+                {"stage": "Flag Leaf & Panicle Flowering", "days": "45–60 DAS", "water_need": "Most moisture-critical stage determining grain set per earhead"},
+                {"stage": "Grain Filling / Milky Stage", "days": "65–80 DAS", "water_need": "Supplemental watering avoids shriveled grains"}
+            ],
+            "common_pests": [
+                {
+                    "pest_name": "Sorghum Shoot Fly (Atherigona soccata)",
+                    "local_name": "Kuruthu Ee",
+                    "damage_symptoms": "Withering and drying of the central leaf whorl ('dead heart') inside 1–4 week seedlings with foul odor when pulled.",
+                    "field_scouting": "Walk across 25 seedlings weekly in days 7–28 after emergence looking for white cigar-shaped eggs underneath lower leaves or wilted central shoots.",
+                    "non_chemical_ipm": "Sow timely with monsoon onset, increase seed rate slightly cleanly followed by thinning dead-hearts, deploy fishmeal pheromone traps (5/acre), and spray 5% Neem Seed Kernel Extract (NSKE).",
+                    "chemical_precaution_only": "Strictly avoid granular carbamates or organophosphates prohibited by central insecticide regulations. If economic threshold is crossed, ask your KVK for currently approved safer targeted options with full PPE.",
+                    "ipm_management": "Timely sowing, pulling and destroying dead-heart seedlings, fishmeal traps, and early neem spray keep shoot fly below economic injury levels."
+                }
+            ],
+            "source": "TNAU Agritech Portal — Sorghum (Cholam) & ICAR-IIMR Hyderabad"
+        },
+        "black_gram": {
+            "display_name": "Black Gram (Urad / Ulundu)",
+            "botanical_name": "Vigna mungo (L.) Hepper",
+            "recommended_varieties": ["VBN 8", "VBN 10", "TNAU CO 6", "PU 31"],
+            "variety_profiles": [
+                {
+                    "name": "VBN 8 / VBN 10 (TNAU)",
+                    "season": "Adipattam (Kharif) & Purattasi (Rabi) & Rice Fallow",
+                    "duration": "65–72 days",
+                    "soil_fit": "Loam, clay loam, and rice-fallow heavy soils",
+                    "water_need": "Low water footprint; sensitive to waterlogging at all stages",
+                    "why_choose": "Resistant to Mungbean Yellow Mosaic Virus (YMV) with synchronous pod maturity."
+                }
+            ],
+            "recommended_seed_rate_kg_ha": 20.0,
+            "sowing_windows": {
+                "Kharif": "June 15 – July 15",
+                "Rabi / Rice Fallow": "October 15 – January 31"
+            },
+            "npk_recommendation_kg_ha": {
+                "total_n": 25.0,
+                "total_p": 50.0,
+                "total_k": 25.0,
+                "split_schedule": "Pulse crop fixes atmospheric nitrogen via Rhizobium nodulation: apply 25:50:25 kg/ha N:P2O5:K2O basally at sowing (avoid heavy excess urea). Spray 2% DAP foliar nutrition at flowering and 15 days later.",
+                "plain_farmer_schedule": [
+                    {"stage": "Seed Inoculation & Basal", "timing": "Day 0", "what_to_do": "Coat seed with Rhizobium biofertilizer before sowing and apply low starter N + full DAP & Potash once basally."},
+                    {"stage": "Flowering Pod-Boost", "timing": "30 & 45 days after sowing", "what_to_do": "Give 2% dissolved DAP foliar spray in calm morning/evening hours if crop growth is healthy."}
+                ]
+            },
+            "critical_irrigation_stages": [
+                {"stage": "Branching", "days": "15–20 DAS", "water_need": "Light life-saving watering only if topsoil is dry; keep ridges drained"},
+                {"stage": "Flowering & Pod Initiation", "days": "30–40 DAS", "water_need": "Key moisture stage to prevent flower drop and hollow pods"},
+                {"stage": "Pod Filling", "days": "45–55 DAS", "water_need": "Maintain moderate moisture; stop watering before pod yellowing"}
+            ],
+            "common_pests": [
+                {
+                    "pest_name": "Whitefly (Bemisia tabaci — YMV Vector) & Spotted Pod Borer",
+                    "local_name": "Vellai Ee / Kaai Thulaipan",
+                    "damage_symptoms": "Bright yellow mosaic mottling on young leaves or webbed flowers and bore-holes in pods.",
+                    "field_scouting": "Inspect lower leaf surfaces of 20 plants every 4–5 days for tiny whiteflies and inspect 50 flowers/pods for caterpillar boring.",
+                    "non_chemical_ipm": "Choose YMV-resistant varieties (VBN 8 / VBN 10), install yellow sticky traps (5/acre), rogue YMV-infected plants immediately, grow border maize/sorghum rows, and spray 5% Neem oil / NSKE.",
+                    "chemical_precaution_only": "Never spray banned or unapproved mixtures during flowering bee visits. Only use KVK-verified low-toxicity sprays in late afternoon if pest counts exceed threshold, respecting PHI.",
+                    "ipm_management": "Use YMV-resistant cultivars, yellow sticky traps, early infected-plant roguing, and early neem sprays before any escalated spray."
+                }
+            ],
+            "source": "TNAU Agritech Portal — Pulses (Blackgram) & ICAR-IIPR Kanpur"
+        },
+        "green_gram": {
+            "display_name": "Green Gram (Moong / Pasi Payaru)",
+            "botanical_name": "Vigna radiata (L.) R. Wilczek",
+            "recommended_varieties": ["TNAU CO 8", "VBN 4", "IPM 2-3 (Shikha)", "Virat"],
+            "variety_profiles": [
+                {
+                    "name": "TNAU CO 8 / VBN 4",
+                    "season": "Kharif, Rice Fallow & Summer Catch Crop",
+                    "duration": "60–68 days",
+                    "soil_fit": "Well-drained loamy and sandy loam soils",
+                    "water_need": "Light irrigation only; excess stagnant water damages nodules",
+                    "why_choose": "Short 65-day crop ideal between cereal rotations with YMV tolerance."
+                }
+            ],
+            "recommended_seed_rate_kg_ha": 20.0,
+            "sowing_windows": {
+                "Kharif": "June 15 – July 15",
+                "Rabi / Rice Fallow": "October 15 – January 31",
+                "Summer": "February 15 – March 25"
+            },
+            "npk_recommendation_kg_ha": {
+                "total_n": 25.0,
+                "total_p": 50.0,
+                "total_k": 25.0,
+                "split_schedule": "Inoculate seeds cleanly with Rhizobium & PSB; apply 25:50:25 kg/ha N:P2O5:K2O basally at sowing without heavy urea top-dressing. Optional 2% DAP foliar spray at early flowering.",
+                "plain_farmer_schedule": [
+                    {"stage": "Basal & Bio-Inoculation", "timing": "Day 0", "what_to_do": "Inoculate seeds with Rhizobium culture and place starter basal fertilizer cleanly at sowing."},
+                    {"stage": "Early Flowering", "timing": "25–30 days after sowing", "what_to_do": "Keep soil weed-free and apply 2% clear DAP supernatant spray in calm weather if pods are forming."}
+                ]
+            },
+            "critical_irrigation_stages": [
+                {"stage": "Vegetative / Pre-Bud", "days": "15–20 DAS", "water_need": "Light irrigation if prolonged dry spell occurs; avoid ponding"},
+                {"stage": "Flowering & Pod Setting", "days": "25–40 DAS", "water_need": "Critical moisture stage — dryness sheds flowers rapidly"},
+                {"stage": "Pod Filling", "days": "42–52 DAS", "water_need": "Maintain gentle soil moisture for plump seeds before picking"}
+            ],
+            "common_pests": [
+                {
+                    "pest_name": "Sucking Aphids / Whiteflies & Pod Borer",
+                    "local_name": "Aswini / Kaai Puzhu",
+                    "damage_symptoms": "Curling tender shoots coated in honeydew or chewed young pods with bore-holes.",
+                    "field_scouting": "Examine 20 plant tips and young pods every 4–5 days for sap-sucking colonies or caterpillar feeding.",
+                    "non_chemical_ipm": "Protect natural ladybird beetles, install sticky traps (5/acre), spray Neem Seed Kernel Extract (5% NSKE) or soap-neem emulsion early, and pick first-brood bored pods.",
+                    "chemical_precaution_only": "Strictly avoid hazardous/banned chemicals and never spray during active pollinator flight. Verify any threshold spray product and dose with local KVK (1800-180-1551).",
+                    "ipm_management": "Preserve beneficial predators, monitor tips weekly, and prioritize neem/NSKE sprays and resistant varieties."
+                }
+            ],
+            "source": "TNAU Agritech Portal — Pulses (Greengram) & ICAR-IIPR Kanpur"
+        },
     }
 
     @classmethod
@@ -462,6 +661,14 @@ class AgriculturalKnowledgeService:
             key = "groundnut"
         elif "sugarcane" in c_lower or "cane" in c_lower:
             key = "sugarcane"
+        elif "pearl" in c_lower or "bajra" in c_lower or "cumbu" in c_lower or "kambu" in c_lower:
+            key = "pearl_millet"
+        elif "sorghum" in c_lower or "jowar" in c_lower or "cholam" in c_lower:
+            key = "sorghum"
+        elif "black" in c_lower or "urad" in c_lower or "ulundu" in c_lower:
+            key = "black_gram"
+        elif "green gram" in c_lower or "greengram" in c_lower or "moong" in c_lower or "mung" in c_lower:
+            key = "green_gram"
 
         matched = key is not None
         crop_info = cls.KNOWLEDGE_BASE[key] if key else {

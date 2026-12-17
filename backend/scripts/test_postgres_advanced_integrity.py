@@ -194,13 +194,17 @@ def test_clean_database_migrations():
     test_cur.close()
     test_conn.close()
 
-    expected_tables = [
-        'advisory_tasks', 'alembic_version', 'alerts', 'farm_expenses',
-        'fertilizer_guides', 'fields', 'mandi_prices', 'satellite_records',
-        'soil_moisture', 'users', 'weather'
-    ]
-    assert tables == expected_tables, f"FAIL: Tables mismatch in clean db: {tables} vs {expected_tables}"
-    print(f"[PASS] Clean Database Migrations: All 11 tables successfully generated from scratch.")
+    expected_core_tables = {
+        'advisory_tasks', 'alembic_version', 'alerts', 'device_tokens',
+        'farm_expenses', 'farmer_observations', 'fertilizer_guides', 'fields',
+        'land_validation_logs', 'mandi_prices', 'notification_deliveries',
+        'notification_events', 'notification_preferences',
+        'password_reset_tokens', 'satellite_records', 'soil_moisture',
+        'users', 'weather',
+    }
+    missing_tables = sorted(expected_core_tables - set(tables))
+    assert not missing_tables, f"FAIL: Missing tables after clean migration: {missing_tables} (found={tables})"
+    print(f"[PASS] Clean Database Migrations: All {len(expected_core_tables)} tables generated cleanly from scratch.")
 
     # Drop the temporary clean test database
     admin_cur.execute(f"DROP DATABASE {CLEAN_TEST_DB}")

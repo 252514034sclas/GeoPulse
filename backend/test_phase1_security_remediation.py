@@ -2,7 +2,8 @@ import concurrent.futures
 import os
 import unittest
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utc_now_naive
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -111,7 +112,7 @@ class TestPhase1SecurityRemediation(unittest.TestCase):
             .filter(models.PasswordResetTokenModel.token_hash == hash_reset_token(newer_token))
             .first()
         )
-        newer_row.expires_at = datetime.utcnow() - timedelta(minutes=1)
+        newer_row.expires_at = utc_now_naive() - timedelta(minutes=1)
         self.db.commit()
 
         res_expired = self.client.post(

@@ -194,7 +194,11 @@ class LoginActivity : ComponentActivity() {
                                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                             Icon(
                                                 imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                                                contentDescription = if (passwordVisible) {
+                                                    GeoLanguageManager.t("Hide password", "கடவுச்சொல்லை மறை")
+                                                } else {
+                                                    GeoLanguageManager.t("Show password", "கடவுச்சொல்லைக் காட்டு")
+                                                }
                                             )
                                         }
                                     },

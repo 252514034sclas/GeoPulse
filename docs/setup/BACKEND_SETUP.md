@@ -129,6 +129,8 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 ```env
 DATABASE_URL=postgresql://geopulse_admin:your_secure_password@localhost:5432/geopulse_db
 ```
+> [!IMPORTANT]
+> When `DATABASE_URL` starts with `postgresql://` or `postgres://`, `backend/database.py` enforces **strict fail-fast mode** and will raise a startup error rather than falling back silently to SQLite.
 
 ### 4. Run Migrations
 ```bash
@@ -161,7 +163,12 @@ GeoPulse includes offline CI-safe suites (SQLite-compatible) as well as full int
 
 ### CI-Safe Offline Suites (No PostgreSQL Required):
 ```bash
-python -m unittest test_data_integrity_security.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py
+python -W default -m unittest test_data_integrity_security.py test_unified_ai_intelligence.py test_production_delivery_closure.py test_fcm_notifications.py test_fcm_real_integration.py test_satellite_p0_fixes.py test_scientific_rigor.py test_weather_accuracy_audit.py test_open_meteo_no_fabrication.py test_provider_health_honesty.py test_provider_health_timestamps.py test_raster_processing_service.py test_agricultural_prediction_engine.py test_zero_empty_intelligence.py test_notification_audit.py test_final_release_security.py test_field_security_regression.py test_land_validation.py ml/tests/test_ml_suite.py
+```
+
+### Pytest API, Security & PostgreSQL Integration:
+```bash
+python -m pytest tests_pytest -v
 ```
 
 ### Live API Domain Suite (with Uvicorn running on port 8000):

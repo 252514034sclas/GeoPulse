@@ -1,7 +1,8 @@
 import os
 import httpx
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Dict, Any
+from time_utils import utc_now_naive
 
 NASA_POWER_BASE_URL = os.getenv("NASA_POWER_BASE_URL", "https://power.larc.nasa.gov/api/temporal/daily/point")
 
@@ -22,8 +23,8 @@ class NasaPowerAdapter:
         """Fetch solar radiation, growing degree units, and climate context for crop growth modeling."""
         # NASA POWER data has an inherent 4-5 day processing latency.
         # Querying an offset of 5 days avoids -999.0 fill values for uncalculated dates.
-        end_date = (datetime.utcnow() - timedelta(days=5)).strftime("%Y%m%d")
-        start_date = (datetime.utcnow() - timedelta(days=5 + days)).strftime("%Y%m%d")
+        end_date = (utc_now_naive() - timedelta(days=5)).strftime("%Y%m%d")
+        start_date = (utc_now_naive() - timedelta(days=5 + days)).strftime("%Y%m%d")
 
         params = {
             "parameters": "ALLSKY_SFC_SW_DWN,T2M_MAX,T2M_MIN,PRECTOTCORR,RH2M",

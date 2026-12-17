@@ -219,7 +219,7 @@ fun GeoTopBar(
                     IconButton(onClick = onBackClick) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = com.geopulse.app.util.GeoLanguageManager.t("Back", "பின்செல்"),
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
@@ -252,7 +252,7 @@ fun GeoTopBar(
                     IconButton(onClick = onActionClick) {
                         Icon(
                             actionIcon,
-                            contentDescription = "Action",
+                            contentDescription = com.geopulse.app.util.GeoLanguageManager.t("Action", "செயல்"),
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
@@ -3737,7 +3737,11 @@ fun AgronomistChatModule() {
                     },
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(EmeraldPrimary)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask AI Agronomist", tint = Color.White)
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = com.geopulse.app.util.GeoLanguageManager.t("Ask AI Agronomist", "வேளாண் ஆலோசனை கேட்க"),
+                        tint = Color.White
+                    )
                 }
             }
         }

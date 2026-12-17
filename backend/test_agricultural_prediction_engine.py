@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from services.agricultural_prediction_engine import (
     AgriculturalPredictionEngine,
+    CROP_BASE_TEMPERATURES,
+    CROP_GDD_STAGES,
     DataClassification,
     ConfidenceLevel,
     FreshnessThresholds,
@@ -374,6 +376,25 @@ class TestScientificFormulas(unittest.TestCase):
         self.assertLess(tw, 28.0)
         self.assertGreater(delta_t, 2.0)
         self.assertLess(delta_t, 8.0)
+
+    def test_all_crop_base_temperatures_have_gdd_stage_thresholds(self):
+        """Every crop in CROP_BASE_TEMPERATURES must define ordered GDD stage thresholds."""
+        missing = sorted(set(CROP_BASE_TEMPERATURES.keys()) - set(CROP_GDD_STAGES.keys()))
+        self.assertEqual(missing, [], f"Crops missing CROP_GDD_STAGES entries: {missing}")
+
+        engine = AgriculturalPredictionEngine()
+        now = datetime(2026, 11, 30, 10, 0, 0, tzinfo=IST_TIMEZONE)
+        for crop in ("sugarcane", "soybean", "tomato", "potato", "onion", "peanut"):
+            stages = CROP_GDD_STAGES[crop]
+            self.assertLess(stages["initial"], stages["dev"])
+            self.assertLess(stages["dev"], stages["mid"])
+            self.assertLess(stages["mid"], stages["late"])
+
+            # Verify GDD stage determination uses the crop's explicit GDD thresholds
+            field = MockField(crop_type=crop, sowing_date=(now - timedelta(days=40)).strftime("%Y-%m-%d"))
+            res = engine.predict_crop_growth_stage(field=field, weather={"temperature_c": 29.0}, current_time=now)
+            self.assertEqual(res["classification"], DataClassification.ESTIMATED.value)
+            self.assertGreater(res["metrics"]["accumulated_gdd"], 0.0)
 
 
 if __name__ == "__main__":

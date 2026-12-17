@@ -4,6 +4,7 @@ import os
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
+from time_utils import utc_now_naive
 
 os.environ.setdefault(
     "SECRET_KEY",
@@ -25,7 +26,7 @@ class TestUnifiedAiIntelligence(unittest.TestCase):
         cls._client_ctx = TestClient(app)
         cls.client = cls._client_ctx.__enter__()
 
-        ts = int(datetime.utcnow().timestamp() * 1000)
+        ts = int(utc_now_naive().timestamp() * 1000)
         res_a = cls.client.post(
             "/api/v1/auth/register",
             json={
@@ -93,7 +94,7 @@ class TestUnifiedAiIntelligence(unittest.TestCase):
                     "name": "Thanjavur Paddy Parcel",
                     "crop_type": "Paddy (Rice)",
                     "boundary_wkt": "POLYGON((79.1635 10.8145, 79.1665 10.8145, 79.1665 10.8165, 79.1635 10.8165, 79.1635 10.8145))",
-                    "sowing_date": (datetime.utcnow() - timedelta(days=30)).strftime("%Y-%m-%d"),
+                    "sowing_date": (utc_now_naive() - timedelta(days=30)).strftime("%Y-%m-%d"),
                 },
                 headers=cls.headers_a,
             )
@@ -361,6 +362,23 @@ class TestUnifiedAiIntelligence(unittest.TestCase):
 
         tomato_adv = AgriculturalKnowledgeService.get_crop_advisory("Tomato")
         self.assertFalse(tomato_adv["is_exact_crop_match"])
+
+        # Millets & Pulses exact match coverage + zero banned pesticides (Issue #7)
+        for query, expected_fragment in (
+            ("Pearl Millet", "Pearl Millet"),
+            ("Cumbu", "Pearl Millet"),
+            ("Sorghum", "Sorghum"),
+            ("Black Gram", "Black Gram"),
+            ("Green Gram", "Green Gram"),
+        ):
+            adv = AgriculturalKnowledgeService.get_crop_advisory(query)
+            self.assertTrue(adv["is_exact_crop_match"], f"{query} must match KNOWLEDGE_BASE")
+            self.assertIn(expected_fragment, adv["crop"])
+            self.assertTrue(len(adv.get("variety_profiles", [])) > 0)
+            for pest in adv["pest_and_disease_ipm"]:
+                for field_name in ("damage_symptoms", "field_scouting", "non_chemical_ipm", "chemical_precaution_only"):
+                    self.assertTrue(bool(pest.get(field_name)), f"{query} missing {field_name}")
+                    self.assertNotIn("Carbofuran", pest[field_name])
 
 
 if __name__ == "__main__":

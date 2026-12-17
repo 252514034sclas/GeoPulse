@@ -49,6 +49,21 @@ def calculate_fertilizer_dosage(
         base_urea = 135.0
         base_dap = 35.0
         base_mop = 185.0
+    elif "pearl" in crop_lower or "bajra" in crop_lower or "cumbu" in crop_lower or "kambu" in crop_lower:
+        # TNAU / ICAR-AICRP Pearl Millet (~80:40:40 kg/ha irrigated)
+        base_urea = 35.0
+        base_dap = 35.0
+        base_mop = 25.0
+    elif "sorghum" in crop_lower or "jowar" in crop_lower or "cholam" in crop_lower:
+        # TNAU / ICAR-IIMR Sorghum (~90:45:45 kg/ha irrigated)
+        base_urea = 40.0
+        base_dap = 35.0
+        base_mop = 25.0
+    elif "black" in crop_lower or "urad" in crop_lower or "green gram" in crop_lower or "greengram" in crop_lower or "moong" in crop_lower or "mung" in crop_lower:
+        # TNAU / ICAR-IIPR Pulses (~25:50:25 kg/ha starter N + full P/K + Rhizobium)
+        base_urea = 10.0
+        base_dap = 40.0
+        base_mop = 16.0
     else:
         base_urea = 40.0
         base_dap = 30.0

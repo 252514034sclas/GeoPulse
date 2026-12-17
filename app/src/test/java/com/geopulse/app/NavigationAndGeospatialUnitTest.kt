@@ -237,4 +237,23 @@ class NavigationAndGeospatialUnitTest {
         assertEquals(false, multiSummary.hasPolygonBoundary)
         assertEquals(0.0, multiSummary.perimeterMeters, 0.001)
     }
+
+    @Test
+    fun testGeodesicPerimeterCalculationMatchesLiveParcelFeedback() {
+        assertEquals(0.0, GeospatialMath.calculatePerimeterMeters(emptyList()), 0.001)
+        assertEquals(
+            0.0,
+            GeospatialMath.calculatePerimeterMeters(listOf(LatLng(10.785, 79.134), LatLng(10.786, 79.135))),
+            0.001
+        )
+        // ~0.002 deg box near Thanjavur (~222 m height x ~218 m width -> perimeter ~880 m)
+        val boxVertices = listOf(
+            LatLng(10.784, 79.134),
+            LatLng(10.784, 79.136),
+            LatLng(10.786, 79.136),
+            LatLng(10.786, 79.134)
+        )
+        val perimeter = GeospatialMath.calculatePerimeterMeters(boxVertices)
+        assertTrue("Closed 0.002-deg farm plot perimeter should be ~850-920 m, got $perimeter", perimeter in 840.0..920.0)
+    }
 }
