@@ -1,8 +1,12 @@
 cff-version: 1.2.0
-message: "If you reference GeoPulse in academic research or agricultural technology projects, please cite it using the metadata below. Note: repository licensing is currently pending explicit owner authorization (no LICENSE file is included yet)."
+message: "If you reference GeoPulse in academic research or agricultural technology projects, please cite it using the metadata below and retain the Apache-2.0 NOTICE attribution."
 title: "GeoPulse: Bilingual Precision Agriculture and Geospatial Field Telemetry Platform"
 type: software
+license: Apache-2.0
 authors:
+  - given-names: "Nithish"
+    family-names: "T"
+    website: "https://www.linkedin.com/in/nithish101"
   - name: "GeoPulse Maintainers and Contributors"
 repository-code: "https://github.com/252514034sclas/GeoPulse"
 url: "https://github.com/252514034sclas/GeoPulse"

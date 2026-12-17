@@ -9,7 +9,7 @@
 [![Dependency Scan](https://github.com/252514034sclas/GeoPulse/actions/workflows/dependency-scan.yml/badge.svg?branch=feature/latest-project-updates)](https://github.com/252514034sclas/GeoPulse/actions/workflows/dependency-scan.yml)
 [![k6 Load Test](https://github.com/252514034sclas/GeoPulse/actions/workflows/k6-load-test.yml/badge.svg?branch=feature/latest-project-updates)](https://github.com/252514034sclas/GeoPulse/actions/workflows/k6-load-test.yml)
 [![Full Regression](https://github.com/252514034sclas/GeoPulse/actions/workflows/full-regression.yml/badge.svg?branch=feature/latest-project-updates)](https://github.com/252514034sclas/GeoPulse/actions/workflows/full-regression.yml)
-[![License - Pending](https://img.shields.io/badge/License-Unspecified%20(Pending)-lightgrey)](#license-status)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 GeoPulse helps smallholder farmers, agronomists, and agricultural researchers monitor field parcels using satellite Earth observation, numerical weather forecasts, FAO-56 hydrological modeling, ICAR/TNAU nutrient scheduling, agricultural land-suitability validation, and real-data Machine Learning v2 advisories in English and Tamil (`EN` / `தமிழ்`).
 
@@ -229,7 +229,6 @@ See full reproduction commands in [qa/README.md](qa/README.md) and resolved defe
 - **Branch Promotion Pending Merge:** Latest ML v2, QA automation, and updated documentation live on `feature/latest-project-updates`; `main` still reflects an earlier baseline pending Pull Request review/merge.
 - **Estimates vs. Field Sensors:** Root-zone soil moisture and water volume estimates use weather, ERA5-Land, and FAO-56 modeling unless a farmer records physical observations; Sentinel-2 optical indices cannot penetrate heavy clouds and cannot measure soil chemical NPK directly (requiring a Soil Health Card test).
 - **Live APMC & SMTP Credentials:** Unconfigured optional `DATA_GOV_IN_API_KEY` or `SMTP_*` keys cause endpoints to fall back cleanly to historical datasets or `DELIVERY_UNAVAILABLE` rather than live market feeds or emails.
-- **License Selection:** No `LICENSE` file has been added yet pending repository owner selection.
 
 ---
 
@@ -258,6 +257,8 @@ Contributions are welcome across Android (`Kotlin`/`Compose`), Python (`FastAPI`
 
 ---
 
-## License Status
+## License & Attribution
 
-No `LICENSE` file is currently present in this repository, so no open-source reuse or redistribution license has been granted yet. License selection and third-party data/map attribution confirmations are pending explicit authorization by the repository owner.
+GeoPulse is licensed under the **[Apache License, Version 2.0](LICENSE)** (`Apache-2.0`).
+
+- **Custom Attribution (`NOTICE`):** Per **Section 4(d)** of the Apache License 2.0, any redistribution or derivative work must preserve the attribution notice in **[NOTICE](NOTICE)**, crediting **Nithish T** ([LinkedIn](https://www.linkedin.com/in/nithish101) · [GitHub](https://github.com/252514034sclas)) and the official GeoPulse repositories, together with third-party Earth observation, meteorological, mapping, and agronomic dataset notices (`Open-Meteo CC BY 4.0`, `ESA WorldCover CC BY 4.0`, `Copernicus Sentinel-2`, `OpenStreetMap ODbL`, `NASA POWER`, `ISRO Bhoonidhi`, `FAO-56`, `ICAR/TNAU`, `ICRISAT`, `WFP`, `AGMARKNET`, and `Zenodo`).

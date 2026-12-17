@@ -1,0 +1,49 @@
+GeoPulse — Precision Agriculture & Geospatial Field Telemetry Platform
+Copyright 2026 Nithish T
+
+Author & Maintainer: Nithish T
+LinkedIn: https://www.linkedin.com/in/nithish101
+GitHub:   https://github.com/252514034sclas
+Official Repositories:
+  - Android & Backend: https://github.com/252514034sclas/GeoPulse
+  - Web Client:        https://github.com/252514034sclas/GeoPulse-Web
+
+CUSTOM ATTRIBUTION REQUIREMENT (Apache License 2.0, Section 4(d)):
+Any redistribution or Derivative Work incorporating substantial portions of
+GeoPulse must retain a readable copy of this attribution notice in its NOTICE
+file, documentation, or user-visible "About / Attributions" interface, naming
+Nithish T (https://www.linkedin.com/in/nithish101) and the GeoPulse project
+with links to the official repositories above, together with prominent notices
+of any modifications made (Section 4(b)).
+
+Note: The names "GeoPulse" and associated logos remain subject to Section 6
+(Trademarks) of the Apache License 2.0 and may not be used to endorse or promote
+modified derivative products without prior written permission.
+
+========================================================================
+Third-Party Data, Maps & Scientific Methodology Attributions
+========================================================================
+
+1. Weather & Reanalysis Data:
+   - Open-Meteo (https://open-meteo.com/) — Licensed under CC BY 4.0.
+   - NASA POWER Project — Courtesy of NASA Langley Research Center POWER
+     Project funded through the NASA Earth Science Directorate.
+
+2. Satellite & Land-Cover Data:
+   - Copernicus Sentinel-2 L2A (European Space Agency), accessed via Microsoft
+     Planetary Computer STAC.
+   - ESA WorldCover 10m (© ESA WorldCover project / Contains modified
+     Copernicus Sentinel data, CC BY 4.0).
+   - ISRO / NRSC Bhoonidhi (when configured by the deployer).
+
+3. Mapping & Building Footprints:
+   - OpenStreetMap Overpass API (© OpenStreetMap contributors, ODbL).
+   - MapLibre GL Native / MapLibre GL JS (BSD-3-Clause).
+
+4. Research Datasets & Agronomic Science:
+   - FAO Irrigation and Drainage Paper No. 56 (Allen et al., 1998) — FAO-56
+     evapotranspiration and root-zone water balance methodology.
+   - ICAR / TNAU Soil Test Crop Response (STCR) & agronomic schedules.
+   - ICRISAT District-Level Data, WFP India Food Prices, AGMARKNET /
+     data.gov.in commodity records, Zenodo research datasets (records
+     20152373 and 5026751), and PlantVillage (CC0) research subsets.

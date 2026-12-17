@@ -1,6 +1,6 @@
 {
   "errors": [],
-  "generated_at": "2026-12-17T03:49:36Z",
+  "generated_at": "2026-12-17T04:41:44Z",
   "metrics": {
     ".\\backend/database.py": {
       "CONFIDENCE.HIGH": 1,
