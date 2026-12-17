@@ -7,12 +7,14 @@ import shutil
 import subprocess
 import time
 import uuid
+import xml.etree.ElementTree as ET
 
 import pytest
 import requests
 from appium import webdriver
 from appium.options.android import UiAutomator2Options
 from appium.webdriver.common.appiumby import AppiumBy
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
 APPIUM_URL = os.getenv("APPIUM_SERVER_URL", "http://127.0.0.1:4723")
@@ -53,12 +55,14 @@ def appium_session():
     opts.new_command_timeout = 180
     opts.set_capability("appium:uiautomator2ServerInstallTimeout", 60000)
     opts.set_capability("appium:adbExecTimeout", 60000)
+    opts.set_capability("appium:disableWindowAnimation", True)
+    opts.set_capability("appium:enableMultiWindows", True)
     if APK_PATH and os.path.exists(APK_PATH):
         opts.app = APK_PATH
         opts.set_capability("appium:enforceAppInstall", True)
 
     driver = webdriver.Remote(APPIUM_URL, options=opts)
-    driver.implicitly_wait(6)
+    driver.implicitly_wait(2)
     yield driver, creds
     driver.quit()
 
@@ -97,13 +101,54 @@ def _tap_text(driver: webdriver.Remote, label: str, timeout: int = 20) -> None:
             time.sleep(0.45)
 
 
-def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> None:
-    edits = WebDriverWait(driver, 20).until(
-        lambda d: d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
-        if len(d.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2
-        else False,
-        message="Timed out waiting for 2 EditText fields on Login screen",
+def _ui_summary(driver: webdriver.Remote) -> str:
+    try:
+        act = driver.current_activity
+    except Exception:
+        act = "unknown"
+    try:
+        root = ET.fromstring(driver.page_source)
+        texts = [el.get("text") for el in root.iter() if el.get("text")][:20]
+    except Exception:
+        texts = []
+    return f"activity={act}, texts={texts}"
+
+
+def _on_home_screen(driver: webdriver.Remote) -> bool:
+    return bool(
+        driver.find_elements(AppiumBy.XPATH, '//*[contains(@text, "Appium Thanjavur Farm")]')
+        or driver.find_elements(AppiumBy.XPATH, '//*[contains(@text, "Farm Condition")]')
     )
+
+
+def _dismiss_overlay_if_present(driver: webdriver.Remote) -> None:
+    for label in ("Not now", "No thanks", "Cancel", "Dismiss"):
+        hits = driver.find_elements(AppiumBy.XPATH, f'//*[@text="{label}"]')
+        if hits:
+            try:
+                hits[0].click()
+                time.sleep(0.4)
+                return
+            except Exception:
+                pass
+
+
+def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> None:
+    start = time.monotonic()
+    deadline = start + 25.0
+    edits = []
+    dismissed = False
+    while time.monotonic() < deadline:
+        edits = driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")
+        if len(edits) >= 2:
+            break
+        if not dismissed and (time.monotonic() - start) >= 6.0:
+            _dismiss_overlay_if_present(driver)
+            dismissed = True
+        time.sleep(0.4)
+    if len(edits) < 2:
+        raise TimeoutException(f"Timed out waiting for 2 EditText fields on Login screen ({_ui_summary(driver)})")
+
     edits[0].click()
     time.sleep(0.25)
     edits[0].clear()
@@ -140,7 +185,8 @@ def _submit_login_form(driver: webdriver.Remote, email: str, password: str) -> N
 
 def _wait_text_contains(driver: webdriver.Remote, fragment: str, timeout: int = 25) -> bool:
     WebDriverWait(driver, timeout).until(
-        lambda d: d.find_element(AppiumBy.XPATH, f'//*[contains(@text, "{fragment}")]')
+        lambda d: d.find_element(AppiumBy.XPATH, f'//*[contains(@text, "{fragment}")]'),
+        message=f"Timed out waiting for text containing {fragment!r}",
     )
     return True
 
@@ -171,18 +217,32 @@ def test_01_welcome_onboarding_and_invalid_login(appium_session) -> None:
 
 def test_02_login_and_explore_home_fields_activity_profile(appium_session) -> None:
     driver, creds = appium_session
-    _submit_login_form(driver, creds["email"], creds["password"])
+    if not _on_home_screen(driver):
+        _submit_login_form(driver, creds["email"], creds["password"])
 
-    # If keyboard close swallowed the first Sign In tap, retry submission cleanly
-    try:
-        found_home = bool(_wait_text_contains(driver, "Farm Condition", timeout=20))
-    except Exception:
-        found_home = False
-    if not found_home:
-        if driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]'):
-            _submit_login_form(driver, creds["email"], creds["password"])
-        assert _wait_text_contains(driver, "Farm Condition", timeout=35), "Home 'Farm Condition' did not appear after login"
-    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=30)
+    # Wait for Home transition; only retry login if genuinely idle on LoginActivity after 12s
+    start = time.monotonic()
+    deadline = start + 45.0
+    retried = False
+    while time.monotonic() < deadline:
+        if _on_home_screen(driver):
+            break
+        if not retried and (time.monotonic() - start) >= 12.0:
+            try:
+                act = driver.current_activity or ""
+            except Exception:
+                act = ""
+            if (
+                "LoginActivity" in act
+                and len(driver.find_elements(AppiumBy.CLASS_NAME, "android.widget.EditText")) >= 2
+                and len(driver.find_elements(AppiumBy.XPATH, '//*[@text="Sign In"]')) >= 2
+            ):
+                _submit_login_form(driver, creds["email"], creds["password"])
+                retried = True
+        time.sleep(0.6)
+
+    assert _wait_text_contains(driver, "Appium Thanjavur Farm", timeout=25), f"Home farm banner missing ({_ui_summary(driver)})"
+    assert _wait_text_contains(driver, "Farm Condition", timeout=35), f"Home 'Farm Condition' missing ({_ui_summary(driver)})"
 
     # Fields tab -> Trace Boundary drawing toolbar -> Crop Health/Soil Water/Satellite chips
     _tap_text(driver, "Fields")
